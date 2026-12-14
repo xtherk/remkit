@@ -2,6 +2,8 @@ package local
 
 import (
 	"context"
+	"os"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -20,9 +22,9 @@ const (
 type lsFunc func(ctx context.Context, p protocol.LsParams) (*protocol.LsResult, error)
 
 type builtinSpec struct {
-	name          string
-	appendSpace   bool
-	argMode       completeArgMode
+	name        string
+	appendSpace bool
+	argMode     completeArgMode
 }
 
 type completeArgMode int
@@ -31,20 +33,33 @@ const (
 	argModePaths completeArgMode = iota
 	argModeDirsOnly
 	argModeNone
+	argModeDownload
+	argModeUpload
+	argModeScreen
+	argModeScreenshot
+	argModeProc
 )
 
 var shellBuiltins = []builtinSpec{
 	{name: ":clear", appendSpace: false, argMode: argModeNone},
+	{name: ":download", appendSpace: true, argMode: argModeDownload},
 	{name: ":exit", appendSpace: false, argMode: argModeNone},
 	{name: ":glob", appendSpace: true, argMode: argModeNone},
 	{name: ":grep", appendSpace: true, argMode: argModeNone},
 	{name: ":help", appendSpace: false, argMode: argModeNone},
 	{name: ":info", appendSpace: false, argMode: argModeNone},
 	{name: ":ls", appendSpace: false, argMode: argModePaths},
+	{name: ":proc", appendSpace: true, argMode: argModeProc},
 	{name: ":projects", appendSpace: false, argMode: argModeNone},
+	{name: ":pull", appendSpace: true, argMode: argModeDownload},
+	{name: ":push", appendSpace: true, argMode: argModeUpload},
 	{name: ":pwd", appendSpace: false, argMode: argModeNone},
 	{name: ":quit", appendSpace: false, argMode: argModeNone},
 	{name: ":read", appendSpace: true, argMode: argModePaths},
+	{name: ":screen", appendSpace: true, argMode: argModeScreen},
+	{name: ":screenshot", appendSpace: true, argMode: argModeScreenshot},
+	{name: ":shot", appendSpace: true, argMode: argModeScreenshot},
+	{name: ":upload", appendSpace: true, argMode: argModeUpload},
 	{name: "cd", appendSpace: true, argMode: argModeDirsOnly},
 	{name: "clear", appendSpace: false, argMode: argModeNone},
 	{name: "cls", appendSpace: false, argMode: argModeNone},
@@ -126,10 +141,87 @@ func (sc *shellCompleter) Do(line []rune, pos int) ([][]rune, int) {
 	if m, ok := builtinArgModes[ctxTok.command]; ok {
 		mode = m
 	}
-	if mode == argModeNone {
+	switch mode {
+	case argModeNone:
+		return nil, 0
+	case argModeDirsOnly:
+		return sc.completePath(ctxTok.token, ctxTok.quote, true)
+	case argModeDownload:
+		// :download <remote> [local]
+		if len(ctxTok.tokens) <= 1 {
+			return sc.completePath(ctxTok.token, ctxTok.quote, false)
+		}
+		return sc.completeLocalPath(ctxTok.token, ctxTok.quote, false)
+	case argModeUpload:
+		// :upload <local> [remote]
+		if len(ctxTok.tokens) <= 1 {
+			return sc.completeLocalPath(ctxTok.token, ctxTok.quote, false)
+		}
+		return sc.completePath(ctxTok.token, ctxTok.quote, false)
+	case argModeScreen:
+		if len(ctxTok.tokens) <= 1 {
+			return completeWords(ctxTok.token, []string{"capture", "displays", "windows"}, true)
+		}
+		if ctxTok.tokens[1] == "capture" || ctxTok.tokens[1] == "cap" || ctxTok.tokens[1] == "shot" {
+			return sc.completeScreenshotArg(ctxTok)
+		}
+		return nil, 0
+	case argModeScreenshot:
+		return sc.completeScreenshotArg(ctxTok)
+	case argModeProc:
+		if len(ctxTok.tokens) <= 1 {
+			return completeWords(ctxTok.token, []string{"kill", "list", "start", "status"}, true)
+		}
+		if ctxTok.tokens[1] == "start" {
+			prev := ctxTok.tokens[len(ctxTok.tokens)-1]
+			if prev == "--cwd" {
+				return sc.completePath(ctxTok.token, ctxTok.quote, true)
+			}
+			return sc.completePath(ctxTok.token, ctxTok.quote, false)
+		}
+		return nil, 0
+	default:
+		return sc.completePath(ctxTok.token, ctxTok.quote, false)
+	}
+}
+
+func completeWords(prefix string, words []string, appendSpace bool) ([][]rune, int) {
+	prefixRunes := []rune(prefix)
+	var matches []string
+	for _, w := range words {
+		if strings.HasPrefix(w, prefix) {
+			wRunes := []rune(w)
+			matches = append(matches, string(wRunes[len(prefixRunes):]))
+		}
+	}
+	if len(matches) == 0 {
 		return nil, 0
 	}
-	return sc.completePath(ctxTok.token, ctxTok.quote, mode == argModeDirsOnly)
+	out := make([][]rune, len(matches))
+	for i, s := range matches {
+		if len(matches) == 1 && appendSpace {
+			s += " "
+		}
+		out[i] = []rune(s)
+	}
+	return out, len(prefixRunes)
+}
+
+func (sc *shellCompleter) completeScreenshotArg(ctxTok completionContext) ([][]rune, int) {
+	if len(ctxTok.tokens) > 0 && ctxTok.tokens[len(ctxTok.tokens)-1] == "--remote-out" {
+		return sc.completePath(ctxTok.token, ctxTok.quote, false)
+	}
+	if strings.HasPrefix(ctxTok.token, "-") {
+		flags := []string{
+			"--active", "--all-displays", "--display", "--display-id",
+			"--format", "--max-height", "--max-width", "--output",
+			"--pick", "--pid", "--process", "--quality", "--regex",
+			"--region", "--remote-out", "--restore", "--screen-dc",
+			"--title", "--window",
+		}
+		return completeWords(ctxTok.token, flags, false)
+	}
+	return sc.completeLocalPath(ctxTok.token, ctxTok.quote, false)
 }
 
 func (sc *shellCompleter) completeBuiltin(prefix string) ([][]rune, int) {
@@ -166,22 +258,47 @@ func (sc *shellCompleter) completePath(token string, quote rune, dirsOnly bool) 
 	if sc.ls == nil {
 		return nil, 0
 	}
+	return completeEntriesFromProvider(token, quote, dirsOnly, sc.remoteOS == "windows", sc.listDir)
+}
 
+func (sc *shellCompleter) completeLocalPath(token string, quote rune, dirsOnly bool) ([][]rune, int) {
+	return completeEntriesFromProvider(token, quote, dirsOnly, runtime.GOOS == "windows", listLocalDir)
+}
+
+func listLocalDir(dir string) ([]protocol.FileEntry, error) {
+	target := dir
+	if target == "" {
+		target = "."
+	}
+	dirEntries, err := os.ReadDir(target)
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]protocol.FileEntry, 0, len(dirEntries))
+	for _, de := range dirEntries {
+		entries = append(entries, protocol.FileEntry{
+			Name:  de.Name(),
+			IsDir: de.IsDir(),
+		})
+	}
+	return entries, nil
+}
+
+func completeEntriesFromProvider(token string, quote rune, dirsOnly bool, caseInsensitive bool, listFn func(dir string) ([]protocol.FileEntry, error)) ([][]rune, int) {
 	dir, base, sep := splitPathPrefix(token)
 	baseRunes := []rune(base)
 
-	// Conveniently complete "." -> "./" or ".." -> "../" when no hidden entries override it.
+	// Conveniently complete ".." -> "../" directly.
 	if base == ".." {
 		return [][]rune{[]rune(string(sep))}, len(baseRunes)
 	}
 
-	entries, err := sc.listDir(dir)
+	entries, err := listFn(dir)
 	if err != nil {
 		return nil, 0
 	}
 
 	showHidden := strings.HasPrefix(base, ".")
-	caseInsensitive := sc.remoteOS == "windows"
 
 	type candidate struct {
 		name  string
@@ -278,6 +395,7 @@ func (sc *shellCompleter) listDir(dir string) ([]protocol.FileEntry, error) {
 type completionContext struct {
 	isFirstToken bool
 	command      string
+	tokens       []string
 	token        string
 	quote        rune
 }
@@ -352,6 +470,7 @@ func parseCompletionContext(before string) completionContext {
 	return completionContext{
 		isFirstToken: false,
 		command:      cmd,
+		tokens:       tokens,
 		token:        cur.String(),
 		quote:        openQuote,
 	}

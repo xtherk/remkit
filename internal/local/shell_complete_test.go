@@ -42,8 +42,24 @@ func TestShellCompleterBuiltins(t *testing.T) {
 		t.Fatalf("expected length 2, got %d", length)
 	}
 	got = toStrings(cands)
-	if len(got) != 2 || got[0] != "rojects" || got[1] != "wd" {
-		t.Fatalf("expected [\"rojects\", \"wd\"], got %#v", got)
+	want := []string{"roc", "rojects", "ull", "ush", "wd"}
+	if len(got) != len(want) {
+		t.Fatalf("expected %#v, got %#v", want, got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("expected %#v, got %#v", want, got)
+		}
+	}
+
+	// Subcommand completion for :screen and :proc
+	cands, length = sc.Do([]rune(":screen d"), 9)
+	if length != 1 || len(cands) != 1 || string(cands[0]) != "isplays " {
+		t.Fatalf("expected [\"isplays \"] for ':screen d', got %#v len %d", toStrings(cands), length)
+	}
+	cands, length = sc.Do([]rune(":proc st"), 8)
+	if length != 2 || len(cands) != 2 || string(cands[0]) != "art" || string(cands[1]) != "atus" {
+		t.Fatalf("expected [\"art\", \"atus\"] for ':proc st', got %#v len %d", toStrings(cands), length)
 	}
 
 	// 'c' matches cd, clear, cls
