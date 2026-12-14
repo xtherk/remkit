@@ -39,8 +39,18 @@ type (
 	ExecResult      = protocol.ExecResult
 	ProcStartParams = protocol.ProcStartParams
 	ProcInfo        = protocol.ProcInfo
-	SysInfoResult   = protocol.SysInfoResult
-	TransferResult  = protocol.TransferResult
+	SysInfoResult        = protocol.SysInfoResult
+	TransferResult       = protocol.TransferResult
+	Rect                 = protocol.Rect
+	ScreenCapability     = protocol.ScreenCapability
+	DisplayInfo          = protocol.DisplayInfo
+	WindowInfo           = protocol.WindowInfo
+	ScreenDisplaysResult = protocol.ScreenDisplaysResult
+	ScreenWindowsParams  = protocol.ScreenWindowsParams
+	ScreenWindowsResult  = protocol.ScreenWindowsResult
+	ScreenCaptureParams  = protocol.ScreenCaptureParams
+	ScreenCaptureMeta    = protocol.ScreenCaptureMeta
+	ScreenCaptureResult  = protocol.ScreenCaptureResult
 )
 
 // NewClient connects to a remote remkit-agent.

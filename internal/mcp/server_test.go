@@ -3,7 +3,11 @@ package mcp_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/png"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -11,6 +15,7 @@ import (
 	"remkit/internal/agent"
 	"remkit/internal/client"
 	"remkit/internal/mcp"
+	"remkit/internal/protocol"
 )
 
 func TestMCPStdioLifecycle(t *testing.T) {
@@ -75,7 +80,7 @@ func TestMCPStdioLifecycle(t *testing.T) {
 		t.Fatalf("unexpected initialize response: %s", lines[0])
 	}
 
-	// Verify tools/list returns all 23 tools (including project/session & remote_bash)
+	// Verify tools/list returns all 26 tools (including project/session, remote_bash, and screen tools)
 	var resp2 struct {
 		Result struct {
 			Tools []struct {
@@ -86,8 +91,8 @@ func TestMCPStdioLifecycle(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[1]), &resp2); err != nil {
 		t.Fatalf("decode tools/list: %v", err)
 	}
-	if len(resp2.Result.Tools) != 23 {
-		t.Fatalf("expected 23 MCP tools, got %d", len(resp2.Result.Tools))
+	if len(resp2.Result.Tools) != 26 {
+		t.Fatalf("expected 26 MCP tools, got %d", len(resp2.Result.Tools))
 	}
 
 	// Verify remote_projects returned default project
@@ -108,5 +113,92 @@ func TestMCPStdioLifecycle(t *testing.T) {
 	// Verify remote_session_close succeeded
 	if !strings.Contains(lines[8], "closed") {
 		t.Fatalf("expected closed in remote_session_close response, got: %s", lines[8])
+	}
+}
+
+func TestMCPScreenshotImageContent(t *testing.T) {
+	// Deterministic mock agent HTTP server for /api/v1/rpc (screen.displays) and /api/v1/screen/capture
+	// so MCP image content block formatting is always verified even in headless/locked sessions.
+	var pngBuf bytes.Buffer
+	_ = png.Encode(&pngBuf, image.NewRGBA(image.Rect(0, 0, 120, 80)))
+	pngBytes := pngBuf.Bytes()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc(protocol.RPCEndpoint, func(w http.ResponseWriter, r *http.Request) {
+		var req protocol.RPCRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		resBytes, _ := json.Marshal(protocol.ScreenDisplaysResult{
+			Backend:  "mock",
+			Virtual:  protocol.Rect{Width: 1920, Height: 1080},
+			Displays: []protocol.DisplayInfo{{ID: "display-0", Index: 0, Primary: true, Bounds: protocol.Rect{Width: 1920, Height: 1080}, Scale: 1}},
+		})
+		_ = json.NewEncoder(w).Encode(protocol.RPCResponse{JSONRPC: "2.0", ID: req.ID, Result: resBytes})
+	})
+	mux.HandleFunc(protocol.ScreenCapturePath, func(w http.ResponseWriter, r *http.Request) {
+		metaBytes, _ := json.Marshal(protocol.ScreenCaptureMeta{
+			Mode:       "region",
+			Backend:    "mock",
+			Format:     "png",
+			MimeType:   "image/png",
+			Width:      120,
+			Height:     80,
+			OrigWidth:  120,
+			OrigHeight: 80,
+			Bytes:      int64(len(pngBytes)),
+		})
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("X-Remkit-Screen-Meta", base64.StdEncoding.EncodeToString(metaBytes))
+		_, _ = w.Write(pngBytes)
+	})
+
+	httpSrv := httptest.NewServer(mux)
+	defer httpSrv.Close()
+
+	cli, err := client.New(client.Options{Host: httpSrv.URL, Token: "test-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"remote_screen_displays","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"remote_screenshot","arguments":{"region":{"x":0,"y":0,"width":120,"height":80},"format":"png"}}}`,
+	}, "\n") + "\n"
+
+	var out bytes.Buffer
+	srv := mcp.NewServer(cli, strings.NewReader(input), &out)
+	if err := srv.Serve(context.Background()); err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 responses, got %d", len(lines))
+	}
+
+	var shotResp struct {
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Type     string `json:"type"`
+				Text     string `json:"text"`
+				Data     string `json:"data"`
+				MimeType string `json:"mimeType"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &shotResp); err != nil {
+		t.Fatalf("decode screenshot response: %v", err)
+	}
+	if shotResp.Result.IsError || len(shotResp.Result.Content) != 2 {
+		t.Fatalf("unexpected screenshot tool result: %+v", shotResp.Result)
+	}
+	if shotResp.Result.Content[0].Type != "text" || shotResp.Result.Content[1].Type != "image" {
+		t.Fatalf("expected [text, image] content blocks, got: %+v", shotResp.Result.Content)
+	}
+	if shotResp.Result.Content[1].MimeType != "image/png" || shotResp.Result.Content[1].Data == "" {
+		t.Fatalf("expected non-empty PNG base64 image block")
+	}
+	raw, err := base64.StdEncoding.DecodeString(shotResp.Result.Content[1].Data)
+	if err != nil || !bytes.Equal(raw, pngBytes) {
+		t.Fatalf("decoded image bytes mismatch: err=%v len=%d", err, len(raw))
 	}
 }

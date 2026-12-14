@@ -3,10 +3,13 @@ package mcp
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"remkit/internal/client"
@@ -62,8 +65,10 @@ type callToolParams struct {
 }
 
 type toolContent struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
+	Type     string `json:"type"`
+	Text     string `json:"text,omitempty"`
+	Data     string `json:"data,omitempty"`
+	MimeType string `json:"mimeType,omitempty"`
 }
 
 type callToolResult struct {
@@ -479,6 +484,137 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		}
 		return okJSON(res)
 
+	case "remote_screen_displays":
+		res, err := s.client.ScreenDisplays(ctx)
+		if err != nil {
+			return errRes(err)
+		}
+		return okJSON(res)
+
+	case "remote_screen_windows":
+		var p protocol.ScreenWindowsParams
+		if err := decode(&p); err != nil {
+			return errRes(err)
+		}
+		res, err := s.client.ScreenWindows(ctx, p)
+		if err != nil {
+			return errRes(err)
+		}
+		return okJSON(res)
+
+	case "remote_screenshot":
+		var args struct {
+			protocol.ScopeParams
+			Mode         string         `json:"mode,omitempty"`
+			Display      *int           `json:"display,omitempty"`
+			DisplayID    string         `json:"display_id,omitempty"`
+			AllDisplays  bool           `json:"all_displays,omitempty"`
+			WindowID     string         `json:"window_id,omitempty"`
+			PID          int            `json:"pid,omitempty"`
+			Process      string         `json:"process,omitempty"`
+			Title        string         `json:"title,omitempty"`
+			TitleRegex   bool           `json:"title_regex,omitempty"`
+			Active       bool           `json:"active,omitempty"`
+			Pick         string         `json:"pick,omitempty"`
+			Region       *protocol.Rect `json:"region,omitempty"`
+			Restore      bool           `json:"restore,omitempty"`
+			UseScreenDC  bool           `json:"use_screen_dc,omitempty"`
+			Format       string         `json:"format,omitempty"`
+			Quality      int            `json:"quality,omitempty"`
+			MaxWidth     *int           `json:"max_width,omitempty"`
+			MaxHeight    *int           `json:"max_height,omitempty"`
+			RemotePath   string         `json:"remote_path,omitempty"`
+			LocalPath    string         `json:"local_path,omitempty"`
+			IncludeImage *bool          `json:"include_image,omitempty"`
+		}
+		if err := decode(&args); err != nil {
+			return errRes(err)
+		}
+
+		// Default max_width=1920 for MCP callers so 4K/5K displays stay LLM-friendly;
+		// callers may pass max_width: 0 explicitly to keep native full resolution.
+		maxW := 1920
+		if args.MaxWidth != nil {
+			maxW = *args.MaxWidth
+		}
+		maxH := 0
+		if args.MaxHeight != nil {
+			maxH = *args.MaxHeight
+		}
+
+		p := protocol.ScreenCaptureParams{
+			ScopeParams: args.ScopeParams,
+			Mode:        args.Mode,
+			Display:     args.Display,
+			DisplayID:   args.DisplayID,
+			AllDisplays: args.AllDisplays,
+			WindowID:    args.WindowID,
+			PID:         args.PID,
+			Process:     args.Process,
+			Title:       args.Title,
+			TitleRegex:  args.TitleRegex,
+			Active:      args.Active,
+			Pick:        args.Pick,
+			Region:      args.Region,
+			Restore:     args.Restore,
+			UseScreenDC: args.UseScreenDC,
+			Format:      args.Format,
+			Quality:     args.Quality,
+			MaxWidth:    maxW,
+			MaxHeight:   maxH,
+			RemotePath:  args.RemotePath,
+		}
+
+		includeImg := true
+		if args.IncludeImage != nil {
+			includeImg = *args.IncludeImage
+		}
+
+		if !includeImg && strings.TrimSpace(args.LocalPath) == "" && strings.TrimSpace(args.RemotePath) != "" {
+			res, err := s.client.ScreenCaptureRPC(ctx, p)
+			if err != nil {
+				return errRes(err)
+			}
+			return okJSON(&res.ScreenCaptureMeta)
+		}
+
+		data, meta, err := s.client.ScreenCapture(ctx, p)
+		if err != nil {
+			return errRes(err)
+		}
+
+		var absLocal string
+		if lp := strings.TrimSpace(args.LocalPath); lp != "" {
+			if err := os.MkdirAll(filepath.Dir(lp), 0o755); err != nil {
+				return errRes(err)
+			}
+			if err := os.WriteFile(lp, data, 0o644); err != nil {
+				return errRes(err)
+			}
+			absLocal, _ = filepath.Abs(lp)
+		}
+
+		metaPayload := struct {
+			*protocol.ScreenCaptureMeta
+			LocalPath string `json:"local_path,omitempty"`
+		}{
+			ScreenCaptureMeta: meta,
+			LocalPath:         absLocal,
+		}
+		metaBytes, _ := json.MarshalIndent(metaPayload, "", "  ")
+
+		content := []toolContent{
+			{Type: "text", Text: string(metaBytes)},
+		}
+		if includeImg {
+			content = append(content, toolContent{
+				Type:     "image",
+				Data:     base64.StdEncoding.EncodeToString(data),
+				MimeType: meta.MimeType,
+			})
+		}
+		return callToolResult{Content: content}
+
 	default:
 		return errRes(fmt.Errorf("unknown tool %q", name))
 	}
@@ -727,6 +863,60 @@ func (s *Server) toolDefinitions() []toolDef {
 				"remote_path": map[string]any{"type": "string", "description": "Remote source path."},
 				"local_path":  map[string]any{"type": "string", "description": "Local destination path."},
 			}, "remote_path", "local_path"),
+		},
+		{
+			Name:        "remote_screen_displays",
+			Description: "List physical/logical displays attached to the remote host, including index, ID, bounds, DPI scale, and combined virtual desktop bounds.",
+			InputSchema: obj(map[string]any{}),
+		},
+		{
+			Name:        "remote_screen_windows",
+			Description: "List top-level desktop windows on the remote host with window_id, PID, process name, title, bounds, and state. Supports filtering by pid, process name, and title.",
+			InputSchema: obj(map[string]any{
+				"pid":               map[string]any{"type": "integer", "description": "Filter by exact process ID."},
+				"process":           map[string]any{"type": "string", "description": "Filter by process name (case-insensitive substring or glob, e.g. 'chrome', 'notepad', 'code*')."},
+				"title":             map[string]any{"type": "string", "description": "Filter by window title (case-insensitive substring, or regex when title_regex=true)."},
+				"title_regex":       map[string]any{"type": "boolean", "description": "Interpret title as a regular expression."},
+				"include_hidden":    map[string]any{"type": "boolean", "description": "Include hidden/invisible windows (default false)."},
+				"include_minimized": map[string]any{"type": "boolean", "description": "Include minimized windows (default true)."},
+			}),
+		},
+		{
+			Name:        "remote_screenshot",
+			Description: "Capture a screenshot on the remote host (primary display, specific display, all displays, specific window, active window, window filtered by PID/process/title, or desktop region). Returns structured metadata plus an MCP image content block by default.",
+			InputSchema: scopedObj(map[string]any{
+				"mode":          map[string]any{"type": "string", "description": "Optional explicit mode: display, all, window, active, or region (auto-inferred from target parameters if omitted)."},
+				"display":       map[string]any{"type": "integer", "description": "0-based display index from remote_screen_displays."},
+				"display_id":    map[string]any{"type": "string", "description": "Display ID or name from remote_screen_displays."},
+				"all_displays":  map[string]any{"type": "boolean", "description": "Capture the combined virtual desktop across all displays."},
+				"window_id":     map[string]any{"type": "string", "description": "Exact window_id from remote_screen_windows."},
+				"pid":           map[string]any{"type": "integer", "description": "Capture window belonging to this process ID."},
+				"process":       map[string]any{"type": "string", "description": "Capture window matching this process name (case-insensitive substring or glob)."},
+				"title":         map[string]any{"type": "string", "description": "Capture window matching this title (substring or regex when title_regex=true)."},
+				"title_regex":   map[string]any{"type": "boolean", "description": "Interpret title as a regular expression."},
+				"active":        map[string]any{"type": "boolean", "description": "Capture the currently focused foreground window."},
+				"pick":          map[string]any{"type": "string", "description": "Multi-window selection policy: auto (default: active or largest), strict (error with candidates), largest, first, active."},
+				"region": map[string]any{
+					"type":        "object",
+					"description": "Capture a rectangular desktop region in screen coordinates.",
+					"properties": map[string]any{
+						"x":      map[string]any{"type": "integer"},
+						"y":      map[string]any{"type": "integer"},
+						"width":  map[string]any{"type": "integer"},
+						"height": map[string]any{"type": "integer"},
+					},
+					"required": []string{"x", "y", "width", "height"},
+				},
+				"restore":       map[string]any{"type": "boolean", "description": "Restore a minimized window before capturing."},
+				"use_screen_dc": map[string]any{"type": "boolean", "description": "Windows: force screen-DC BitBlt instead of PrintWindow for window capture."},
+				"format":        map[string]any{"type": "string", "description": "Image format: png (default) or jpeg."},
+				"quality":       map[string]any{"type": "integer", "description": "JPEG quality 1-100 (default 85)."},
+				"max_width":     map[string]any{"type": "integer", "description": "Downscale width preserving aspect ratio (defaults to 1920 in MCP; pass 0 for native resolution)."},
+				"max_height":    map[string]any{"type": "integer", "description": "Optional max height downscale preserving aspect ratio."},
+				"remote_path":   map[string]any{"type": "string", "description": "Optional path on the remote host to also save the screenshot file."},
+				"local_path":    map[string]any{"type": "string", "description": "Optional path on the local host to also save the screenshot file."},
+				"include_image": map[string]any{"type": "boolean", "description": "Include MCP image block in response (default true)."},
+			}),
 		},
 	}
 }

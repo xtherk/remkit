@@ -31,6 +31,8 @@ func main() {
 		bashExe       = flag.String("bash-exe", "", "Path to bash executable (e.g. bundled baocode-dev/bash-exe on Windows; or REMKIT_BASH_EXE)")
 		token         = flag.String("token", "", "Bearer auth token (falls back to REMKIT_TOKEN / agent.json; auto-generated and saved if empty)")
 		webUI         = flag.Bool("web", true, "Enable embedded Web management console at /")
+		screenEnabled = flag.Bool("screen", true, "Enable screen and window capture commands (or REMKIT_SCREEN=false)")
+		noScreen      = flag.Bool("no-screen", false, "Disable screen and window capture commands (shorthand for --screen=false)")
 		tlsSelfSigned = flag.Bool("tls-self-signed", false, "Enable HTTPS with an auto-generated self-signed TLS certificate")
 		tlsHosts      = flag.String("tls-hosts", "", "Comma-separated extra IPs or hostnames for self-signed TLS certificate")
 		tlsCert       = flag.String("tls-cert", "", "Path to TLS certificate PEM file")
@@ -90,6 +92,7 @@ func main() {
 			Token:         genToken,
 			BashExe:       strings.TrimSpace(*bashExe),
 			WebUI:         agent.BoolPtr(*webUI),
+			Screen:        agent.BoolPtr(*screenEnabled && !*noScreen),
 			TLSSelfSigned: agent.BoolPtr(*tlsSelfSigned),
 		}
 		if err := agent.SaveFileConfig(resolvedCfgPath, starter); err != nil {
@@ -132,6 +135,12 @@ func main() {
 	}
 	if visited["web"] {
 		overrides.WebUI = webUI
+	}
+	if visited["screen"] {
+		overrides.Screen = screenEnabled
+	}
+	if visited["no-screen"] && *noScreen {
+		overrides.Screen = agent.BoolPtr(false)
 	}
 	if visited["tls-self-signed"] {
 		overrides.TLSSelfSigned = tlsSelfSigned
@@ -179,6 +188,7 @@ func main() {
 		BashPath:       settings.BashExe,
 		ConfigPath:     resolvedCfgPath,
 		WebUI:          settings.WebUI,
+		Screen:         agent.BoolPtr(settings.Screen),
 	})
 	if err != nil {
 		log.Fatalf("initialize agent: %v", err)
@@ -244,6 +254,15 @@ func main() {
 	}
 	fmt.Printf("  Project Dir    : %s (default=%s, total=%d)\n", ag.Project(), ag.DefaultProjectName(), len(ag.ProjectList().Projects))
 	fmt.Printf("  Sandbox Mode   : %v\n", settings.Sandbox)
+	if sc := ag.ScreenCapability(); sc != nil {
+		if !sc.Enabled {
+			fmt.Printf("  Screen Capture : disabled\n")
+		} else if sc.Available {
+			fmt.Printf("  Screen Capture : enabled (%s)\n", sc.Backend)
+		} else {
+			fmt.Printf("  Screen Capture : unavailable (%s)\n", sc.Reason)
+		}
+	}
 	if settings.WebUI {
 		fmt.Printf("  Web Console    : %s/\n", displayHost)
 	}

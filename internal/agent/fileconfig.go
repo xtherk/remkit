@@ -24,6 +24,7 @@ type FileConfig struct {
 	Token          string                   `json:"token,omitempty"`
 	BashExe        string                   `json:"bash_exe,omitempty"`
 	WebUI          *bool                    `json:"web_ui,omitempty"`
+	Screen         *bool                    `json:"screen,omitempty"`
 	TLSSelfSigned  *bool                    `json:"tls_self_signed,omitempty"`
 	TLSHosts       []string                 `json:"tls_hosts,omitempty"`
 	TLSCert        string                   `json:"tls_cert,omitempty"`
@@ -43,6 +44,7 @@ type RuntimeSettings struct {
 	Token          string
 	BashExe        string
 	WebUI          bool
+	Screen         bool
 	TLSSelfSigned  bool
 	TLSHosts       []string
 	TLSCert        string
@@ -59,6 +61,7 @@ type CLIOverrides struct {
 	Token         *string
 	BashExe       *string
 	WebUI         *bool
+	Screen        *bool
 	TLSSelfSigned *bool
 	TLSHosts      *string
 	TLSCert       *string
@@ -138,6 +141,7 @@ func MergeRuntimeSettings(fc *FileConfig, getenv func(string) string, cli CLIOve
 	s := RuntimeSettings{
 		Listen: "127.0.0.1:9876",
 		WebUI:  true,
+		Screen: true,
 	}
 
 	// 2. agent.json
@@ -170,6 +174,9 @@ func MergeRuntimeSettings(fc *FileConfig, getenv func(string) string, cli CLIOve
 	}
 	if fc.WebUI != nil {
 		s.WebUI = *fc.WebUI
+	}
+	if fc.Screen != nil {
+		s.Screen = *fc.Screen
 	}
 	if fc.TLSSelfSigned != nil {
 		s.TLSSelfSigned = *fc.TLSSelfSigned
@@ -209,6 +216,9 @@ func MergeRuntimeSettings(fc *FileConfig, getenv func(string) string, cli CLIOve
 	if b, ok := parseEnvBool(getenv("REMKIT_WEB_UI")); ok {
 		s.WebUI = b
 	}
+	if b, ok := parseEnvBool(getenv("REMKIT_SCREEN")); ok {
+		s.Screen = b
+	}
 	if b, ok := parseEnvBool(getenv("REMKIT_TLS_SELF_SIGNED")); ok {
 		s.TLSSelfSigned = b
 	}
@@ -246,6 +256,9 @@ func MergeRuntimeSettings(fc *FileConfig, getenv func(string) string, cli CLIOve
 	}
 	if cli.WebUI != nil {
 		s.WebUI = *cli.WebUI
+	}
+	if cli.Screen != nil {
+		s.Screen = *cli.Screen
 	}
 	if cli.TLSSelfSigned != nil {
 		s.TLSSelfSigned = *cli.TLSSelfSigned

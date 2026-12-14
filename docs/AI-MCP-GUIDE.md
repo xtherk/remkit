@@ -62,7 +62,7 @@ remkit mcp --target dev-server --transport http --listen 127.0.0.1:9877
 
 ---
 
-## 3. Complete Tool Catalog (23 Tools)
+## 3. Complete Tool Catalog (26 Tools)
 
 All **Scoped Tools** accept optional `project` (string) and `session_id` (string, takes precedence over `project`).
 
@@ -104,6 +104,13 @@ All **Scoped Tools** accept optional `project` (string) and `session_id` (string
 | :--- | :--- | :--- |
 | `remote_upload` | Stream local file -> remote path + SHA-256 | `local_path`, `remote_path` |
 | `remote_download` | Stream remote file -> local path + SHA-256 | `remote_path`, `local_path` |
+
+### Screen & Window Capture
+| Tool | Purpose | Key Arguments |
+| :--- | :--- | :--- |
+| `remote_screen_displays` | List displays, bounds, DPI scale, and virtual desktop size | *(none)* |
+| `remote_screen_windows` | List windows with `window_id`, PID, process, title, bounds, state | `pid?`, `process?`, `title?`, `title_regex?`, `include_hidden?`, `include_minimized?` |
+| `remote_screenshot` | Capture display, all displays, window (by ID/PID/process/title), active window, or region; returns metadata + MCP `image` block | `display?`, `display_id?`, `all_displays?`, `window_id?`, `pid?`, `process?`, `title?`, `title_regex?`, `active?`, `pick?`, `region?`, `restore?`, `use_screen_dc?`, `format?`, `quality?`, `max_width?` (default 1920; `0` for native), `max_height?`, `remote_path?`, `local_path?`, `include_image?` |
 
 ---
 

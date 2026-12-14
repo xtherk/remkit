@@ -85,6 +85,47 @@ Subcommands:
 `)
 		return true
 
+	case "screen":
+		fmt.Fprint(w, `Usage:
+  remkit screen <subcommand> [flags]
+
+Subcommands:
+  displays               List attached displays, bounds, DPI scale, and virtual desktop size
+  windows [flags]        List top-level windows (filter by --pid, --process, --title, --regex, -a/--all, --no-minimized)
+  capture [flags] [out]  Capture display, virtual desktop, window, active window, or region (alias: remkit screenshot)
+`)
+		return true
+
+	case "screenshot", "shot":
+		fmt.Fprint(w, `Usage:
+  remkit screenshot [flags] [local-output-path]
+  remkit screen capture [flags] [local-output-path]
+
+Target Flags (default: primary display):
+      --display N        Capture 0-based display index (see 'remkit screen displays')
+      --display-id ID    Capture display by ID or name
+      --all-displays     Capture combined virtual desktop across all displays (alias: --all)
+  -w, --window ID        Capture specific window by ID (see 'remkit screen windows')
+      --pid N            Capture window belonging to PID
+      --process NAME     Capture window matching process name (case-insensitive substring or glob)
+      --title TEXT       Capture window matching title (substring, or regex with --regex)
+      --regex            Treat --title as a regular expression
+      --active           Capture currently focused foreground window
+      --pick POLICY      Multi-match policy: auto (default), strict, largest, first, active
+      --region X,Y,W,H   Capture rectangular desktop region
+      --restore          Restore a minimized window before capturing
+      --screen-dc        Windows: force screen-DC BitBlt instead of PrintWindow
+
+Output & Image Flags:
+  -o, --output PATH      Save screenshot locally (defaults to ./screenshot-<timestamp>.<ext>)
+      --remote-out PATH  Save screenshot directly on the remote host (scoped to -p/-s)
+      --format png|jpeg  Image format (inferred from output extension if omitted; default png)
+      --quality N        JPEG quality 1-100 (default 85)
+      --max-width N      Downscale image to at most N pixels wide (preserves aspect ratio)
+      --max-height N     Downscale image to at most N pixels tall (preserves aspect ratio)
+`)
+		return true
+
 	case "ls":
 		fmt.Fprint(w, `Usage:
   remkit [-p PROJECT | -s SESSION] ls [path] [flags]

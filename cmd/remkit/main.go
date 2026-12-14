@@ -160,6 +160,10 @@ func run(args []string) error {
 		return runPull(ctx, c, g, subArgs)
 	case "proc":
 		return runProc(ctx, c, g, subArgs)
+	case "screen":
+		return runScreen(ctx, c, g, subArgs)
+	case "screenshot", "shot":
+		return runScreenshot(ctx, c, g, subArgs)
 	case "shell", "sh":
 		return runShell(ctx, c, g, subArgs)
 	case "serve", "gateway":
@@ -244,6 +248,15 @@ func runInfo(ctx context.Context, c *client.Client, g globalOpts) error {
 		fmt.Printf("Bash     : %s%s\n", res.BashPath, tag)
 	}
 	fmt.Printf("Agent    : remkit-agent v%s\n", res.Version)
+	if res.Screen != nil {
+		if !res.Screen.Enabled {
+			fmt.Printf("Screen   : disabled\n")
+		} else if res.Screen.Available {
+			fmt.Printf("Screen   : enabled (%s)\n", res.Screen.Backend)
+		} else {
+			fmt.Printf("Screen   : unavailable (%s)\n", res.Screen.Reason)
+		}
+	}
 	if len(res.Toolchains) > 0 {
 		fmt.Println("Toolchains:")
 		keys := make([]string, 0, len(res.Toolchains))
@@ -1375,6 +1388,8 @@ Commands:
   upload <local> <remote>    Upload a local file to the remote host (alias: push)
   download <remote> <local>  Download a remote file to the local host (alias: pull)
   proc start|list|status|kill Manage long-running background processes on the remote host
+  screen displays|windows|capture Inspect remote displays/windows and capture screenshots
+  screenshot [flags] [out]   Capture remote full-screen, display, window, or region screenshot (alias: shot)
 
 Local Modes:
   shell                      Interactive remote REPL shell with isolated session & built-ins

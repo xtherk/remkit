@@ -1,7 +1,9 @@
 package local
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 
@@ -81,6 +83,37 @@ func GatewayHandler(c *client.Client) http.Handler {
 			ID:      req.ID,
 			Result:  rawResult,
 		})
+	})
+
+	mux.HandleFunc(protocol.ScreenCapturePath, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		defer r.Body.Close()
+
+		body, err := io.ReadAll(io.LimitReader(r.Body, 4*1024*1024))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		var p protocol.ScreenCaptureParams
+		if len(body) > 0 {
+			if err := json.Unmarshal(body, &p); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
+		data, meta, err := c.ScreenCapture(r.Context(), p)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		metaJSON, _ := json.Marshal(meta)
+		w.Header().Set("Content-Type", meta.MimeType)
+		w.Header().Set("X-Remkit-Screen-Meta", base64.StdEncoding.EncodeToString(metaJSON))
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", len(data)))
+		_, _ = w.Write(data)
 	})
 
 	mux.Handle("/mcp", mcpSrv)

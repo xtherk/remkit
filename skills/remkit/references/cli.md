@@ -132,6 +132,29 @@ remkit -s <sid> upload ./local.zip artifacts/remote.zip
 remkit -s <sid> download dist/app.bin ./app.bin
 ```
 
+### Remote Screen & Window Capture
+Inspect displays/windows and capture screenshots across Windows, Linux, and macOS (enabled by default on `remkit-agent`, disable with `--no-screen` or `REMKIT_SCREEN=false`):
+```bash
+# Discover displays and windows
+remkit screen displays --json
+remkit screen windows --process chrome --json
+remkit screen windows --pid 1234 --title "Settings" --json
+
+# Capture primary display, specific display, all displays, or desktop region
+remkit screenshot -o ./primary.png
+remkit screenshot --display 1 --max-width 1920 -o ./disp1.jpg
+remkit screenshot --all-displays -o ./virtual.png
+remkit screenshot --region 100,100,800,600 -o ./crop.png
+
+# Capture specific window, foreground window, or filter by PID / process / title
+remkit screenshot --active -o ./active.png
+remkit screenshot --process notepad --pick largest -o ./notepad.png
+remkit screenshot --window 0x1A0F2 --restore -o ./win.png
+
+# Save directly on the remote host without downloading bytes locally
+remkit -s <sid> screenshot --process myapp --remote-out artifacts/ui.png --json
+```
+
 ---
 
 ## 4. Pitfalls & Best Practices

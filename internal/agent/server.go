@@ -30,6 +30,7 @@ type Config struct {
 	BashPath       string // Optional explicit path to bash / baocode-dev/bash-exe
 	ConfigPath     string // Optional agent.json path to persist dynamic project edits
 	WebUI          bool   // Serve embedded Web management console at "/"
+	Screen         *bool  // Enable screen/window capture (defaults to true when nil)
 }
 
 // Agent executes local filesystem, search, process, and shell operations on the host.
@@ -39,6 +40,8 @@ type Agent struct {
 	description    string
 	configPath     string
 	webUI          bool
+	screenEnabled  bool
+	screen         screenBackend
 	projects       map[string]*projectEntry
 	defaultProject string
 	sessions       map[string]*sessionEntry
@@ -52,13 +55,18 @@ func New(cfg Config) (*Agent, error) {
 	if strings.TrimSpace(cfg.Token) == "" {
 		return nil, errors.New("agent token cannot be empty")
 	}
+	screenEnabled := true
+	if cfg.Screen != nil {
+		screenEnabled = *cfg.Screen
+	}
 	a := &Agent{
-		name:        strings.TrimSpace(cfg.Name),
-		description: strings.TrimSpace(cfg.Description),
-		configPath:  strings.TrimSpace(cfg.ConfigPath),
-		webUI:       cfg.WebUI,
-		sessions:    make(map[string]*sessionEntry),
-		token:       cfg.Token,
+		name:          strings.TrimSpace(cfg.Name),
+		description:   strings.TrimSpace(cfg.Description),
+		configPath:    strings.TrimSpace(cfg.ConfigPath),
+		webUI:         cfg.WebUI,
+		screenEnabled: screenEnabled,
+		sessions:      make(map[string]*sessionEntry),
+		token:         cfg.Token,
 	}
 	if err := a.initProjects(cfg); err != nil {
 		return nil, err
@@ -95,6 +103,7 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc(protocol.HealthEndpoint, a.handleHealth)
 	mux.HandleFunc(protocol.RPCEndpoint, a.requireAuth(a.handleRPC))
 	mux.HandleFunc(protocol.TransferPath, a.requireAuth(a.handleTransfer))
+	mux.HandleFunc(protocol.ScreenCapturePath, a.requireAuth(a.handleScreenCapture))
 	a.registerWebRoutes(mux)
 	return mux
 }
@@ -335,6 +344,23 @@ func (a *Agent) dispatch(r *http.Request, method string, rawParams json.RawMessa
 			return nil, invalidParamsErr(err.Error())
 		}
 		return wrapRes(a.ProcKill(p))
+
+	case "screen.displays":
+		return wrapRes(a.ScreenDisplays())
+
+	case "screen.windows":
+		var p protocol.ScreenWindowsParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.ScreenWindows(p))
+
+	case "screen.capture":
+		var p protocol.ScreenCaptureParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.ScreenCapture(r.Context(), p))
 
 	default:
 		return nil, &protocol.RPCError{

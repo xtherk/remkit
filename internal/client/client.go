@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -416,4 +417,86 @@ func (c *Client) DownloadFileScoped(ctx context.Context, remotePath, localPath s
 		Bytes:  n,
 		SHA256: hex.EncodeToString(hasher.Sum(nil)),
 	}, nil
+}
+
+// ---- screen.* ----
+
+func (c *Client) ScreenDisplays(ctx context.Context) (*protocol.ScreenDisplaysResult, error) {
+	var res protocol.ScreenDisplaysResult
+	err := c.Call(ctx, "screen.displays", nil, &res)
+	return &res, err
+}
+
+func (c *Client) ScreenWindows(ctx context.Context, p protocol.ScreenWindowsParams) (*protocol.ScreenWindowsResult, error) {
+	var res protocol.ScreenWindowsResult
+	err := c.Call(ctx, "screen.windows", p, &res)
+	return &res, err
+}
+
+// ScreenCapture captures a screenshot over the binary HTTP endpoint (/api/v1/screen/capture)
+// and returns the raw encoded image bytes plus structured metadata.
+func (c *Client) ScreenCapture(ctx context.Context, p protocol.ScreenCaptureParams) ([]byte, *protocol.ScreenCaptureMeta, error) {
+	payload, err := json.Marshal(p)
+	if err != nil {
+		return nil, nil, fmt.Errorf("marshal screen capture params: %w", err)
+	}
+	u := c.baseURL + protocol.ScreenCapturePath
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(payload))
+	if err != nil {
+		return nil, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, nil, fmt.Errorf("screen capture on %s: %w", c.baseURL, err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read screenshot response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, nil, fmt.Errorf("screen capture failed (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var meta protocol.ScreenCaptureMeta
+	if rawMeta := strings.TrimSpace(resp.Header.Get("X-Remkit-Screen-Meta")); rawMeta != "" {
+		metaBytes, err := base64.StdEncoding.DecodeString(rawMeta)
+		if err != nil {
+			return nil, nil, fmt.Errorf("decode screen metadata header: %w", err)
+		}
+		if err := json.Unmarshal(metaBytes, &meta); err != nil {
+			return nil, nil, fmt.Errorf("parse screen metadata header: %w", err)
+		}
+	}
+	return body, &meta, nil
+}
+
+// ScreenCaptureToFile captures a screenshot and saves it directly to a local file path.
+func (c *Client) ScreenCaptureToFile(ctx context.Context, p protocol.ScreenCaptureParams, localPath string) (*protocol.ScreenCaptureMeta, string, error) {
+	data, meta, err := c.ScreenCapture(ctx, p)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
+		return nil, "", err
+	}
+	if err := os.WriteFile(localPath, data, 0o644); err != nil {
+		return nil, "", err
+	}
+	absLocal, _ := filepath.Abs(localPath)
+	return meta, absLocal, nil
+}
+
+// ScreenCaptureRPC executes screen.capture over JSON-RPC (useful when only saving remotely
+// via RemotePath without streaming the image back to the client).
+func (c *Client) ScreenCaptureRPC(ctx context.Context, p protocol.ScreenCaptureParams) (*protocol.ScreenCaptureResult, error) {
+	var res protocol.ScreenCaptureResult
+	err := c.Call(ctx, "screen.capture", p, &res)
+	return &res, err
 }

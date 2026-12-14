@@ -1,6 +1,6 @@
 # remkit — 跨平台远程开发与 AI 代理工具集
 
-**remkit** 是一套用 Go 编写、零外部依赖的跨平台远程操作工具集，让你（或 AI 编程助手）在本地电脑上，**像操作本机一样直接操作远端 Windows / Linux / macOS 机器**：浏览目录、读写和精确编辑代码、正则搜索、执行 Bash / 编译 / 测试、管理后台服务、流式传输文件。
+**remkit** 是一套用 Go 编写、轻量跨平台的远程操作工具集，让你（或 AI 编程助手）在本地电脑上，**像操作本机一样直接操作远端 Windows / Linux / macOS 机器**：浏览目录、读写和精确编辑代码、正则搜索、执行 Bash / 编译 / 测试、管理后台服务、流式传输文件、以及跨平台截取远端屏幕与窗口。
 
 ## 为什么用 remkit？
 
@@ -8,7 +8,8 @@
 - **一台远端机只跑一个 Agent，管多个项目**：远端 `remkit-agent` 内置轻量 Web 控制台，可随时添加/编辑/删除项目，自动持久化到 `agent.json`；引入 `session_id` 强隔离上下文，不同任务互不干扰。
 - **高可靠文件读写与代码编辑**：原子写盘、自动保留 CRLF/LF、UTF-8 BOM 与 POSIX 权限位（`0755`/`0600`）；批量 `edit` 基于编辑前快照定位，防串改、防重叠，支持 `--dry-run`、乐观锁（`expected_sha256`）与 Unified Diff 输出。
 - **多种本地接入形态**：单个 `remkit` 二进制同时涵盖一次性 CLI、交互式远程 Shell、本地 HTTP 网关与标准 MCP Server（`remkit mcp`），并配套 Agent Skill，人类、脚本与 AI 编程助手均可开箱即用。
-- **单文件静态分发**：纯 Go 标准库实现，`CGO_ENABLED=0` 一键交叉编译多平台二进制，无运行环境依赖。
+- **单文件静态分发**：纯 Go 实现，`CGO_ENABLED=0` 一键交叉编译多平台二进制，无运行环境依赖。
+- **跨平台远端截图与窗口过滤**：原生支持 Windows（Win32 `PrintWindow` / `BitBlt` + Per-Monitor DPI 感知）、Linux（X11 / Wayland Portal）与 macOS（CoreGraphics + `screencapture`），可枚举显示器/窗口、按 PID/进程名/标题过滤截图、支持区域裁剪、缩略图缩放与 PNG/JPEG 编码，且在 `remkit mcp` 中直接返回标准 MCP `image` 内容块供 AI 视觉检查。
 
 ---
 
@@ -124,6 +125,14 @@ remkit grep "TODO" -C 2 --include "*.go"
 remkit write notes.txt --file ./local_notes.txt --create-only
 remkit upload ./artifact.zip releases/artifact.zip
 remkit download dist/app.bin ./app.bin
+
+# 远端桌面与窗口截图（默认允许，可在 Agent 端用 --no-screen / --screen=false 关闭）
+remkit screen displays
+remkit screen windows --process chrome
+remkit screenshot -o ./desktop.png                        # 主屏全屏截图
+remkit screenshot --all-displays --max-width 1920 -o ./all.jpg
+remkit screenshot --process notepad -o ./notepad.png      # 按进程名过滤窗口截图
+remkit screenshot --window 0x1A0F2 --remote-out shots/win.png
 ```
 
 > 所有子命令均支持离线 `--help`（如 `remkit config --help`、`remkit edit --help`）以及全局 `--json` 参数，便于在 Python / Node.js / Shell 脚本与 AI 中直接使用。
@@ -144,7 +153,7 @@ remkit serve --listen 127.0.0.1:9878
 
 #### 5. 形态 D：接入 AI 编程助手（MCP Server + Agent Skill）
 
-在 Claude Code、T3 Code、Cursor、Antigravity、Codex 等支持 MCP 的客户端中配置 `remkit mcp`（共暴露 23 个 `remote_*` 工具，支持操作远端登记的任意项目与隔离 Session）：
+在 Claude Code、T3 Code、Cursor、Antigravity、Codex 等支持 MCP 的客户端中配置 `remkit mcp`（共暴露 26 个 `remote_*` 工具，支持操作远端登记的任意项目、隔离 Session，以及截图与窗口检查）：
 
 ```json
 {

@@ -73,6 +73,21 @@ func TestAgentFileConfigAndPrecedence(t *testing.T) {
 	if !merged.TLSSelfSigned {
 		t.Errorf("TLSSelfSigned = false, want true (from file)")
 	}
+	if !merged.Screen {
+		t.Errorf("Screen = false, want true (default)")
+	}
+
+	// Verify REMKIT_SCREEN=false disables screen and explicit CLI override re-enables it
+	envMap["REMKIT_SCREEN"] = "false"
+	mergedNoScreen := agent.MergeRuntimeSettings(loaded, getenv, agent.CLIOverrides{})
+	if mergedNoScreen.Screen {
+		t.Errorf("Screen = true, want false (from REMKIT_SCREEN=false)")
+	}
+	cliScreenTrue := true
+	mergedReEnabled := agent.MergeRuntimeSettings(loaded, getenv, agent.CLIOverrides{Screen: &cliScreenTrue})
+	if !mergedReEnabled.Screen {
+		t.Errorf("Screen = false, want true (from explicit CLI override)")
+	}
 }
 
 func TestProjectNonSandboxAllowsExternalAbsolutePath(t *testing.T) {

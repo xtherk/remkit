@@ -6,11 +6,12 @@ import (
 )
 
 const (
-	Version        = "1.0.1"
-	RPCEndpoint    = "/api/v1/rpc"
-	TransferPath   = "/api/v1/transfer"
-	HealthEndpoint = "/healthz"
-	AdminPrefix    = "/api/v1/admin"
+	Version           = "1.1.0"
+	RPCEndpoint       = "/api/v1/rpc"
+	TransferPath      = "/api/v1/transfer"
+	ScreenCapturePath = "/api/v1/screen/capture"
+	HealthEndpoint    = "/healthz"
+	AdminPrefix       = "/api/v1/admin"
 )
 
 // RPCRequest represents a JSON-RPC 2.0 request between client and remote agent.
@@ -170,6 +171,7 @@ type SysInfoResult struct {
 	Version        string            `json:"version"`
 	Toolchains     map[string]string `json:"toolchains"`
 	VSInstances    []VSInstance      `json:"vs_instances,omitempty"`
+	Screen         *ScreenCapability `json:"screen,omitempty"`
 }
 
 // ---- fs.* ----
@@ -429,4 +431,121 @@ type TransferResult struct {
 	Path   string `json:"path"`
 	Bytes  int64  `json:"bytes"`
 	SHA256 string `json:"sha256"`
+}
+
+// ---- screen.* (screenshot & desktop inspection; Computer-Use ready) ----
+
+// Rect represents a rectangle in desktop coordinates (origin top-left).
+type Rect struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+// ScreenCapability describes screen capture availability on the remote host.
+type ScreenCapability struct {
+	Enabled   bool   `json:"enabled"`
+	Available bool   `json:"available"`
+	Backend   string `json:"backend,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+// DisplayInfo describes a physical or logical display attached to the remote host.
+type DisplayInfo struct {
+	ID      string  `json:"id"`
+	Index   int     `json:"index"`
+	Name    string  `json:"name,omitempty"`
+	Primary bool    `json:"primary,omitempty"`
+	Bounds  Rect    `json:"bounds"`
+	Scale   float64 `json:"scale,omitempty"`
+}
+
+// WindowInfo describes a top-level desktop window on the remote host.
+type WindowInfo struct {
+	ID         string `json:"id"`
+	PID        int    `json:"pid,omitempty"`
+	Process    string `json:"process,omitempty"`
+	Executable string `json:"executable,omitempty"`
+	Title      string `json:"title,omitempty"`
+	Class      string `json:"class,omitempty"`
+	Bounds     Rect   `json:"bounds"`
+	DisplayID  string `json:"display_id,omitempty"`
+	Visible    bool   `json:"visible"`
+	Minimized  bool   `json:"minimized,omitempty"`
+	Active     bool   `json:"active,omitempty"`
+}
+
+type ScreenDisplaysResult struct {
+	Backend  string        `json:"backend"`
+	Virtual  Rect          `json:"virtual_bounds"`
+	Displays []DisplayInfo `json:"displays"`
+}
+
+type ScreenWindowsParams struct {
+	PID              int    `json:"pid,omitempty"`
+	Process          string `json:"process,omitempty"`
+	Title            string `json:"title,omitempty"`
+	TitleRegex       bool   `json:"title_regex,omitempty"`
+	IncludeHidden    bool   `json:"include_hidden,omitempty"`
+	IncludeMinimized *bool  `json:"include_minimized,omitempty"` // defaults to true in listing
+}
+
+type ScreenWindowsResult struct {
+	Backend string       `json:"backend"`
+	Windows []WindowInfo `json:"windows"`
+}
+
+type ScreenCaptureParams struct {
+	ScopeParams
+	// Target selection
+	Mode        string `json:"mode,omitempty"`         // "display" | "all" | "window" | "active" | "region" (auto-inferred if empty)
+	Display     *int   `json:"display,omitempty"`      // 0-based display index
+	DisplayID   string `json:"display_id,omitempty"`   // display ID from screen.displays
+	AllDisplays bool   `json:"all_displays,omitempty"` // capture combined virtual desktop
+	WindowID    string `json:"window_id,omitempty"`    // platform window ID from screen.windows
+	PID         int    `json:"pid,omitempty"`          // filter window by PID
+	Process     string `json:"process,omitempty"`      // filter window by process name (substring/glob, case-insensitive)
+	Title       string `json:"title,omitempty"`        // filter window by title (substring or regex)
+	TitleRegex  bool   `json:"title_regex,omitempty"`  // interpret Title as regex
+	Active      bool   `json:"active,omitempty"`       // capture currently focused foreground window
+	Pick        string `json:"pick,omitempty"`         // multi-match policy: "auto" (default) | "strict" | "largest" | "first" | "active"
+	Region      *Rect  `json:"region,omitempty"`       // explicit desktop rectangle x,y,width,height
+	Restore     bool   `json:"restore,omitempty"`      // restore minimized window before capturing (where supported)
+	UseScreenDC bool   `json:"use_screen_dc,omitempty"` // Windows: force screen-DC BitBlt instead of PrintWindow
+
+	// Encoding & post-processing
+	Format    string `json:"format,omitempty"`     // "png" (default) | "jpeg"
+	Quality   int    `json:"quality,omitempty"`    // JPEG quality 1..100 (default 85)
+	MaxWidth  int    `json:"max_width,omitempty"`  // optional max width downscale preserving aspect ratio
+	MaxHeight int    `json:"max_height,omitempty"` // optional max height downscale preserving aspect ratio
+
+	// Output options
+	RemotePath  string `json:"remote_path,omitempty"`  // save screenshot on remote host (relative to project/session cwd or absolute)
+	IncludeData bool   `json:"include_data,omitempty"` // for JSON-RPC screen.capture: include base64 image payload
+}
+
+type ScreenCaptureMeta struct {
+	Mode         string       `json:"mode"`
+	Backend      string       `json:"backend"`
+	Format       string       `json:"format"`
+	MimeType     string       `json:"mime_type"`
+	Width        int          `json:"width"`
+	Height       int          `json:"height"`
+	OrigWidth    int          `json:"orig_width"`
+	OrigHeight   int          `json:"orig_height"`
+	Scale        float64      `json:"scale,omitempty"`
+	Bounds       Rect         `json:"bounds"`
+	Bytes        int64        `json:"bytes"`
+	SHA256       string       `json:"sha256"`
+	RemotePath   string       `json:"remote_path,omitempty"`
+	Display      *DisplayInfo `json:"display,omitempty"`
+	Window       *WindowInfo  `json:"window,omitempty"`
+	MatchedCount int          `json:"matched_count,omitempty"`
+	CapturedAt   time.Time    `json:"captured_at"`
+}
+
+type ScreenCaptureResult struct {
+	ScreenCaptureMeta
+	DataBase64 string `json:"data_base64,omitempty"`
 }

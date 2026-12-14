@@ -67,5 +67,6 @@ func (a *Agent) SysInfo() *protocol.SysInfoResult {
 		Version:        protocol.Version,
 		Toolchains:     toolchains,
 		VSInstances:    vsInstances,
+		Screen:         a.ScreenCapability(),
 	}
 }
