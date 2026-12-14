@@ -3,13 +3,41 @@ package local
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
+
+	"github.com/ergochat/readline"
 
 	"remkit/internal/client"
 	"remkit/internal/protocol"
 )
+
+func formatShellPrompt(project, cwd string) string {
+	return fmt.Sprintf("remkit[%s:%s]> ", project, cwd)
+}
+
+func isInteractiveTTY(in io.Reader, out io.Writer) bool {
+	inFile, okIn := in.(*os.File)
+	outFile, okOut := out.(*os.File)
+	if !okIn || !okOut {
+		return false
+	}
+	if inFile.Fd() != os.Stdin.Fd() || outFile.Fd() != os.Stdout.Fd() {
+		return false
+	}
+	inInfo, err := inFile.Stat()
+	if err != nil || (inInfo.Mode()&os.ModeCharDevice) == 0 {
+		return false
+	}
+	outInfo, err := outFile.Stat()
+	if err != nil || (outInfo.Mode()&os.ModeCharDevice) == 0 {
+		return false
+	}
+	return true
+}
 
 // RunShell starts an interactive remote REPL bound to a dedicated isolated Session on the remote agent.
 // 'cd <dir>' updates the session's remote cwd via session.chdir; exiting closes the session
@@ -40,18 +68,62 @@ func RunShell(ctx context.Context, c *client.Client, in io.Reader, out io.Writer
 
 	fmt.Fprintf(out, "Connected to %s (%s/%s, shell=%s, project=%s, session=%s)\n",
 		info.Hostname, info.OS, info.Arch, useShell, sess.Project, sess.ID)
-	fmt.Fprintf(out, "Type shell commands directly, 'cd <dir>' to change directory, or ':help' for built-ins.\n")
+	fmt.Fprintf(out, "Type shell commands directly, 'cd <dir>' to change directory, Tab to autocomplete, Ctrl+L to clear, or ':help' for built-ins.\n")
 
-	scanner := bufio.NewScanner(in)
-	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	completer := newShellCompleter(ctx, scope, info.OS, cwd, c.Ls)
+
+	var (
+		rl      *readline.Instance
+		scanner *bufio.Scanner
+	)
+	if isInteractiveTTY(in, out) {
+		rlInst, rlErr := readline.NewFromConfig(&readline.Config{
+			Prompt:          formatShellPrompt(sess.Project, cwd),
+			AutoComplete:    completer,
+			HistoryLimit:    500,
+			InterruptPrompt: "^C",
+			EOFPrompt:       "\n",
+			Stdin:           in,
+			Stdout:          out,
+			Stderr:          errOut,
+		})
+		if rlErr == nil {
+			rl = rlInst
+			defer rl.Close()
+			stopWatch := context.AfterFunc(ctx, func() { _ = rl.Close() })
+			defer stopWatch()
+		}
+	}
+	if rl == nil {
+		scanner = bufio.NewScanner(in)
+		scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	}
 
 	for {
-		fmt.Fprintf(out, "remkit[%s:%s]> ", sess.Project, cwd)
-		if !scanner.Scan() {
-			fmt.Fprintln(out)
-			return scanner.Err()
+		var rawLine string
+		if rl != nil {
+			rl.SetPrompt(formatShellPrompt(sess.Project, cwd))
+			var readErr error
+			rawLine, readErr = rl.ReadLine()
+			if readErr != nil {
+				if errors.Is(readErr, readline.ErrInterrupt) {
+					continue
+				}
+				if errors.Is(readErr, io.EOF) {
+					return nil
+				}
+				return readErr
+			}
+		} else {
+			fmt.Fprint(out, formatShellPrompt(sess.Project, cwd))
+			if !scanner.Scan() {
+				fmt.Fprintln(out)
+				return scanner.Err()
+			}
+			rawLine = scanner.Text()
 		}
-		line := strings.TrimSpace(scanner.Text())
+
+		line := strings.TrimSpace(rawLine)
 		if line == "" {
 			continue
 		}
@@ -59,6 +131,14 @@ func RunShell(ctx context.Context, c *client.Client, in io.Reader, out io.Writer
 		switch {
 		case line == "exit" || line == "quit" || line == ":exit" || line == ":quit":
 			return nil
+
+		case line == "clear" || line == "cls" || line == ":clear":
+			if rl != nil {
+				rl.ClearScreen()
+			} else {
+				fmt.Fprint(out, "\x1b[H\x1b[2J")
+			}
+			continue
 
 		case line == ":help":
 			fmt.Fprintln(out, "Built-in commands:")
@@ -70,7 +150,12 @@ func RunShell(ctx context.Context, c *client.Client, in io.Reader, out io.Writer
 			fmt.Fprintln(out, "  :read <file>        Read remote file with line numbers")
 			fmt.Fprintln(out, "  :glob <pattern>     Find files matching glob pattern")
 			fmt.Fprintln(out, "  :grep <pattern>     Search file contents in current remote directory")
+			fmt.Fprintln(out, "  :clear / clear      Clear terminal screen (shortcut: Ctrl+L)")
 			fmt.Fprintln(out, "  :exit               Close session and exit interactive shell")
+			fmt.Fprintln(out, "Shortcuts (interactive TTY):")
+			fmt.Fprintln(out, "  Tab                 Autocomplete built-in commands and remote files/directories")
+			fmt.Fprintln(out, "  Ctrl+L              Clear screen and redraw current prompt")
+			fmt.Fprintln(out, "  Up / Down           Browse command history")
 			fmt.Fprintln(out, "Any other input executes directly in the remote shell inside this session.")
 			continue
 
@@ -104,7 +189,7 @@ func RunShell(ctx context.Context, c *client.Client, in io.Reader, out io.Writer
 			continue
 
 		case line == "cd" || strings.HasPrefix(line, "cd "):
-			arg := strings.TrimSpace(strings.TrimPrefix(line, "cd"))
+			arg := unquotePathArg(strings.TrimPrefix(line, "cd"))
 			target := sess.Path
 			if arg != "" {
 				target = arg
@@ -115,10 +200,11 @@ func RunShell(ctx context.Context, c *client.Client, in io.Reader, out io.Writer
 				continue
 			}
 			cwd = updated.Cwd
+			completer.SetCwd(cwd)
 			continue
 
 		case line == ":ls" || strings.HasPrefix(line, ":ls "):
-			arg := strings.TrimSpace(strings.TrimPrefix(line, ":ls"))
+			arg := unquotePathArg(strings.TrimPrefix(line, ":ls"))
 			res, err := c.Ls(ctx, protocol.LsParams{ScopeParams: scope, Path: arg})
 			if err != nil {
 				fmt.Fprintf(errOut, "ls: %v\n", err)
@@ -134,7 +220,7 @@ func RunShell(ctx context.Context, c *client.Client, in io.Reader, out io.Writer
 			continue
 
 		case strings.HasPrefix(line, ":read "):
-			arg := strings.TrimSpace(strings.TrimPrefix(line, ":read "))
+			arg := unquotePathArg(strings.TrimPrefix(line, ":read "))
 			res, err := c.Read(ctx, protocol.ReadParams{ScopeParams: scope, Path: arg})
 			if err != nil {
 				fmt.Fprintf(errOut, "read: %v\n", err)
@@ -181,6 +267,7 @@ func RunShell(ctx context.Context, c *client.Client, in io.Reader, out io.Writer
 			Command:     line,
 			Shell:       useShell,
 		})
+		completer.Invalidate()
 		if err != nil {
 			fmt.Fprintf(errOut, "exec error: %v\n", err)
 			continue
