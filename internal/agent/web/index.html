@@ -1,0 +1,1287 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>remkit-agent 控制台</title>
+<script>
+(function() {
+  var saved = localStorage.getItem('remkit_theme');
+  var theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  document.documentElement.setAttribute('data-theme', theme);
+})();
+</script>
+<style>
+:root {
+  --radius: 12px;
+  --radius-sm: 8px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+  --transition: background-color .2s ease, border-color .2s ease, color .2s ease, box-shadow .2s ease;
+}
+
+/* Dark Theme */
+:root[data-theme="dark"] {
+  --bg: #0a0f1c;
+  --bg-glow: radial-gradient(900px 420px at 50% -120px, rgba(59, 130, 246, .16), transparent 70%);
+  --nav-bg: rgba(15, 23, 42, .78);
+  --surface: #111827;
+  --surface-2: #0d1424;
+  --surface-hover: rgba(148, 163, 184, .06);
+  --border: rgba(148, 163, 184, .14);
+  --border-strong: rgba(148, 163, 184, .26);
+  --text: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --muted: #94a3b8;
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(59, 130, 246, .15);
+  --accent-soft-text: #93c5fd;
+  --ok-soft: rgba(34, 197, 94, .14);
+  --ok-text: #86efac;
+  --ok-dot: #22c55e;
+  --warn-soft: rgba(245, 158, 11, .14);
+  --warn-text: #fcd34d;
+  --danger: #ef4444;
+  --danger-soft: rgba(239, 68, 68, .14);
+  --danger-text: #fca5a5;
+  --danger-hover: rgba(239, 68, 68, .24);
+  --muted-soft: rgba(148, 163, 184, .12);
+  --muted-soft-text: #cbd5e1;
+  --btn-sec-bg: rgba(148, 163, 184, .1);
+  --btn-sec-hover: rgba(148, 163, 184, .18);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .28);
+  --shadow-md: 0 8px 28px rgba(0, 0, 0, .34);
+  --code-bg: #080d18;
+  --modal-overlay: rgba(2, 6, 23, .72);
+}
+
+/* Light Theme */
+:root[data-theme="light"] {
+  --bg: #f4f7fb;
+  --bg-glow: radial-gradient(960px 420px at 50% -140px, rgba(37, 99, 235, .1), transparent 72%);
+  --nav-bg: rgba(255, 255, 255, .82);
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --surface-hover: #f8fafc;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text: #0f172a;
+  --text-secondary: #334155;
+  --muted: #64748b;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-text: #ffffff;
+  --accent-soft: #eff6ff;
+  --accent-soft-text: #1d4ed8;
+  --ok-soft: #ecfdf5;
+  --ok-text: #047857;
+  --ok-dot: #10b981;
+  --warn-soft: #fffbeb;
+  --warn-text: #b45309;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --danger-text: #b91c1c;
+  --danger-hover: #fee2e2;
+  --muted-soft: #f1f5f9;
+  --muted-soft-text: #475569;
+  --btn-sec-bg: #f1f5f9;
+  --btn-sec-hover: #e2e8f0;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, .04), 0 1px 3px rgba(15, 23, 42, .03);
+  --shadow-md: 0 12px 32px rgba(15, 23, 42, .08), 0 2px 6px rgba(15, 23, 42, .04);
+  --code-bg: #f8fafc;
+  --modal-overlay: rgba(15, 23, 42, .45);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--bg);
+  background-image: var(--bg-glow);
+  background-attachment: fixed;
+  color: var(--text);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  transition: var(--transition);
+}
+
+/* Top Navigation Bar */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: var(--nav-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+  transition: var(--transition);
+}
+.topbar-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 12px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #2563eb, #06b6d4);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, .28);
+  flex-shrink: 0;
+}
+.brand-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--ok-soft);
+  color: var(--ok-text);
+}
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok-dot);
+  box-shadow: 0 0 0 3px var(--ok-soft);
+  animation: pulse 2.2s infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .6; transform: scale(.88); }
+}
+
+.container {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 24px 24px 56px;
+}
+
+/* Badges */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.badge.accent { background: var(--accent-soft); color: var(--accent-soft-text); }
+.badge.ok { background: var(--ok-soft); color: var(--ok-text); }
+.badge.warn { background: var(--warn-soft); color: var(--warn-text); }
+.badge.danger { background: var(--danger-soft); color: var(--danger-text); }
+.badge.muted { background: var(--muted-soft); color: var(--muted-soft-text); }
+
+/* KPI Grid */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 22px;
+}
+@media (max-width: 980px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .kpi-grid { grid-template-columns: 1fr; } }
+
+.kpi-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  transition: var(--transition), transform .15s ease;
+}
+.kpi-card:hover {
+  border-color: var(--border-strong);
+}
+.kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.kpi-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: .01em;
+}
+.kpi-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.kpi-icon.blue { background: var(--accent-soft); color: var(--accent-soft-text); }
+.kpi-icon.green { background: var(--ok-soft); color: var(--ok-text); }
+.kpi-icon.amber { background: var(--warn-soft); color: var(--warn-text); }
+.kpi-icon.slate { background: var(--muted-soft); color: var(--muted-soft-text); }
+.kpi-value {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kpi-sub {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kpi-sub.mono {
+  font-family: var(--font-mono);
+  cursor: pointer;
+}
+.kpi-sub.mono:hover {
+  color: var(--accent-soft-text);
+}
+
+/* Sections */
+.section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 20px;
+  overflow: hidden;
+  transition: var(--transition);
+}
+.section-head {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.section-title h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.section-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+.section-body {
+  padding: 18px 20px;
+}
+
+/* Add Project Panel */
+.form-panel {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+.form-row {
+  display: grid;
+  grid-template-columns: 1.1fr 2.2fr 1.5fr auto;
+  gap: 12px;
+  align-items: end;
+}
+@media (max-width: 860px) { .form-row { grid-template-columns: 1fr; } }
+
+.field label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 5px;
+}
+input[type="text"], input[type="password"], select {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 8px 11px;
+  font-size: 13px;
+  font-family: var(--font-sans);
+  width: 100%;
+  transition: var(--transition);
+}
+input::placeholder { color: var(--muted); opacity: .75; }
+input:focus, select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.check-row {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-top: 11px;
+  flex-wrap: wrap;
+}
+.check-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  user-select: none;
+}
+.check-row input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+/* Buttons */
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--accent);
+  color: var(--accent-text);
+  border: 1px solid transparent;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: var(--transition), transform .08s ease;
+}
+button:hover { background: var(--accent-hover); }
+button:active { transform: translateY(1px); }
+button.secondary {
+  background: var(--btn-sec-bg);
+  color: var(--text);
+  border-color: var(--border);
+}
+button.secondary:hover {
+  background: var(--btn-sec-hover);
+  border-color: var(--border-strong);
+}
+button.danger {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  border-color: transparent;
+}
+button.danger:hover { background: var(--danger-hover); }
+button.sm { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
+button.icon-btn {
+  padding: 7px 9px;
+  background: var(--btn-sec-bg);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+button.icon-btn:hover {
+  background: var(--btn-sec-hover);
+  color: var(--text);
+}
+
+/* Tables */
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+th, td {
+  text-align: left;
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+th {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 12px;
+  background: var(--surface-2);
+}
+tbody tr:last-child td { border-bottom: none; }
+tbody tr { transition: background-color .12s ease; }
+tbody tr:hover { background: var(--surface-hover); }
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+.path-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 440px;
+}
+.path-text {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  padding: 2px 8px;
+  border-radius: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.copy-mini {
+  padding: 3px 6px;
+  font-size: 11px;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+}
+.copy-mini:hover {
+  background: var(--btn-sec-bg);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+/* Empty State */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 30px 16px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.empty-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--muted-soft);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Floating Toast */
+.toast-stack {
+  position: fixed;
+  top: 72px;
+  right: 22px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.toast-item {
+  pointer-events: auto;
+  min-width: 240px;
+  max-width: 420px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: var(--shadow-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  animation: slideIn .18s ease-out;
+}
+.toast-item.ok { border-color: var(--ok-dot); }
+.toast-item.err { border-color: var(--danger); color: var(--danger-text); }
+@keyframes slideIn {
+  from { opacity: 0; transform: translateY(-6px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Login Page */
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  position: relative;
+}
+.login-theme-btn {
+  position: fixed;
+  top: 18px;
+  right: 20px;
+}
+.login-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 30px 28px 28px;
+  box-shadow: var(--shadow-md);
+}
+.login-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.login-head h1 { margin: 0; font-size: 20px; font-weight: 700; }
+.login-desc { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
+.login-err {
+  display: none;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  margin-bottom: 14px;
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+.login-err.show { display: block; }
+.pw-wrap { position: relative; margin-bottom: 14px; }
+.pw-wrap input { padding-right: 40px; }
+.pw-toggle {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 5px 7px;
+  background: transparent;
+  color: var(--muted);
+  border: none;
+}
+.pw-toggle:hover { background: var(--btn-sec-bg); color: var(--text); }
+
+/* Modals */
+.modal-bg {
+  position: fixed;
+  inset: 0;
+  background: var(--modal-overlay);
+  backdrop-filter: blur(4px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  z-index: 50;
+}
+.modal-bg.open { display: flex; }
+.modal {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow-md);
+  width: 100%;
+  max-width: 720px;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.modal-head strong { font-size: 15px; }
+.modal-body { padding: 18px; overflow: auto; }
+.modal-foot {
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  background: var(--surface-2);
+}
+pre.logs {
+  background: var(--code-bg);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 14px;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 56vh;
+  overflow: auto;
+}
+.spin { animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<div id="toastStack" class="toast-stack"></div>
+
+<!-- Login View -->
+<div id="loginView" class="login-page" style="display:none;">
+  <button class="icon-btn login-theme-btn" onclick="toggleTheme()" title="切换亮色 / 暗色主题" aria-label="切换主题">
+    <span class="theme-icon-slot"></span>
+  </button>
+  <div class="login-card">
+    <div class="login-head">
+      <div class="brand-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+      </div>
+      <div>
+        <h1>remkit-agent</h1>
+      </div>
+    </div>
+    <p class="login-desc">输入远端 Agent 启动日志或 <code>agent.json</code> 中的 Bearer Token 以登录管理控制台。</p>
+    <div id="loginErr" class="login-err"></div>
+    <form id="loginForm">
+      <div class="pw-wrap">
+        <input id="tokenInput" type="password" placeholder="粘贴 Bearer Token..." autocomplete="current-password" required />
+        <button type="button" class="pw-toggle" onclick="togglePw()" title="显示/隐藏 Token">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
+      <button type="submit" style="width:100%;">登录控制台</button>
+    </form>
+  </div>
+</div>
+
+<!-- Main Console View -->
+<div id="appView" style="display:none;">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+        </div>
+        <span class="brand-title">remkit-agent</span>
+        <span id="hdrName" class="badge accent"></span>
+        <span id="hdrVer" class="badge muted"></span>
+        <span class="live-pill"><span class="live-dot"></span>在线</span>
+      </div>
+      <div class="actions">
+        <button class="icon-btn" onclick="toggleTheme()" title="切换亮色 / 暗色主题" aria-label="切换主题">
+          <span class="theme-icon-slot"></span>
+          <span class="theme-label-slot" style="font-size:12px;"></span>
+        </button>
+        <button class="secondary sm" id="refreshBtn" onclick="refreshAll(true)">
+          <svg id="refreshIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          刷新
+        </button>
+        <button class="secondary sm" onclick="logout()">退出登录</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Top KPI Cards -->
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">主机 / 平台</span>
+          <span class="kpi-icon blue">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          </span>
+        </div>
+        <div class="kpi-value" id="stHost">-</div>
+        <div class="kpi-sub" id="stPlatform">-</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">默认 Shell</span>
+          <span class="kpi-icon green">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          </span>
+        </div>
+        <div class="kpi-value" id="stShell">-</div>
+        <div class="kpi-sub mono" id="stShellPath" title="点击复制路径" onclick="copyText(this.dataset.raw || '')">-</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">默认项目</span>
+          <span class="kpi-icon amber">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          </span>
+        </div>
+        <div class="kpi-value" id="stDefaultProj">-</div>
+        <div class="kpi-sub mono" id="stDefaultPath" title="点击复制路径" onclick="copyText(this.dataset.raw || '')">-</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">运行态概览</span>
+          <span class="kpi-icon slate">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          </span>
+        </div>
+        <div class="kpi-value" id="stSessions">-</div>
+        <div class="kpi-sub" id="stProcs">-</div>
+      </div>
+    </div>
+
+    <!-- Projects Section -->
+    <section class="section">
+      <div class="section-head">
+        <div class="section-title">
+          <h2>项目管理</h2>
+          <span id="projCountBadge" class="badge muted">0</span>
+          <span class="section-sub">变更自动持久化至 agent.json</span>
+        </div>
+      </div>
+      <div class="section-body">
+        <form id="addProjForm" class="form-panel">
+          <div class="form-row">
+            <div class="field">
+              <label for="pName">项目名称 *</label>
+              <input id="pName" type="text" placeholder="例如 my-app" required />
+            </div>
+            <div class="field">
+              <label for="pPath">项目目录绝对路径 *</label>
+              <input id="pPath" type="text" placeholder="例如 D:\work\my-app 或 /home/dev/my-app" required />
+            </div>
+            <div class="field">
+              <label for="pDesc">备注说明</label>
+              <input id="pDesc" type="text" placeholder="例如 前端仓库 / Go 后端服务" />
+            </div>
+            <div>
+              <button type="submit">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                添加项目
+              </button>
+            </div>
+          </div>
+          <div class="check-row">
+            <label><input id="pSandbox" type="checkbox" /> 开启沙箱（严格限制仅访问该项目目录内）</label>
+            <label><input id="pDefault" type="checkbox" /> 设为默认项目</label>
+          </div>
+        </form>
+        <div id="projectsWrap" class="table-wrap"></div>
+      </div>
+    </section>
+
+    <!-- Sessions Section -->
+    <section class="section">
+      <div class="section-head">
+        <div class="section-title">
+          <h2>活跃 Session</h2>
+          <span id="sessCountBadge" class="badge muted">0</span>
+          <span class="section-sub">独立 cwd、沙箱边界与后台进程表</span>
+        </div>
+        <div class="actions">
+          <select id="newSessProj" style="width:auto;min-width:130px;"></select>
+          <input id="newSessLabel" type="text" placeholder="Session 标签（可选）" style="width:170px;" />
+          <button class="sm" onclick="createSession()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            新建 Session
+          </button>
+        </div>
+      </div>
+      <div class="section-body">
+        <div id="sessionsWrap" class="table-wrap"></div>
+      </div>
+    </section>
+
+    <!-- Processes Section -->
+    <section class="section">
+      <div class="section-head">
+        <div class="section-title">
+          <h2>托管后台进程</h2>
+          <span id="procCountBadge" class="badge muted">0</span>
+          <span class="section-sub">覆盖全部项目与 Session 派生的长驻进程</span>
+        </div>
+      </div>
+      <div class="section-body">
+        <div id="procsWrap" class="table-wrap"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Edit Project Modal -->
+<div id="editModal" class="modal-bg" onclick="if(event.target===this)closeModal('editModal')">
+  <div class="modal" style="max-width:520px;">
+    <div class="modal-head">
+      <strong id="editTitle">编辑项目</strong>
+      <button class="secondary sm" onclick="closeModal('editModal')">关闭</button>
+    </div>
+    <form id="editProjForm">
+      <div class="modal-body">
+        <input type="hidden" id="eName" />
+        <div class="field" style="margin-bottom:12px;">
+          <label for="ePath">项目目录绝对路径</label>
+          <input id="ePath" type="text" required />
+        </div>
+        <div class="field" style="margin-bottom:12px;">
+          <label for="eDesc">备注说明</label>
+          <input id="eDesc" type="text" />
+        </div>
+        <div class="check-row">
+          <label><input id="eSandbox" type="checkbox" /> 开启沙箱</label>
+          <label><input id="eDefault" type="checkbox" /> 设为默认项目</label>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="secondary sm" onclick="closeModal('editModal')">取消</button>
+        <button type="submit" class="sm">保存修改</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Process Logs Modal -->
+<div id="logsModal" class="modal-bg" onclick="if(event.target===this)closeModal('logsModal')">
+  <div class="modal">
+    <div class="modal-head">
+      <strong id="logsTitle">进程日志</strong>
+      <div class="actions">
+        <button class="secondary sm" onclick="reloadCurrentLogs()">刷新日志</button>
+        <button class="secondary sm" onclick="copyText(document.getElementById('logsContent').textContent)">复制</button>
+        <button class="secondary sm" onclick="closeModal('logsModal')">关闭</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <pre id="logsContent" class="logs"></pre>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = 'remkit_admin_token';
+const THEME_KEY = 'remkit_theme';
+let currentState = null;
+let currentLogTarget = null;
+
+const ICON_SUN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>';
+const ICON_MOON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+
+function syncThemeUI() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+  const nextIsLight = cur === 'dark';
+  document.querySelectorAll('.theme-icon-slot').forEach(el => {
+    el.innerHTML = nextIsLight ? ICON_SUN : ICON_MOON;
+  });
+  document.querySelectorAll('.theme-label-slot').forEach(el => {
+    el.textContent = nextIsLight ? '亮色' : '暗色';
+  });
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem(THEME_KEY, next);
+  syncThemeUI();
+}
+
+function togglePw() {
+  const inp = document.getElementById('tokenInput');
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
+function getToken() { return sessionStorage.getItem(STORAGE_KEY) || ''; }
+function setToken(t) { sessionStorage.setItem(STORAGE_KEY, t); }
+function logout() {
+  sessionStorage.removeItem(STORAGE_KEY);
+  showLogin('');
+}
+
+function showLogin(errMsg) {
+  document.getElementById('appView').style.display = 'none';
+  document.getElementById('loginView').style.display = 'flex';
+  const el = document.getElementById('loginErr');
+  if (errMsg) { el.className = 'login-err show'; el.textContent = errMsg; }
+  else { el.className = 'login-err'; el.textContent = ''; }
+}
+
+function toast(msg, isErr) {
+  const stack = document.getElementById('toastStack');
+  const item = document.createElement('div');
+  item.className = 'toast-item ' + (isErr ? 'err' : 'ok');
+  item.innerHTML = isErr
+    ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg><span>' + esc(msg) + '</span>'
+    : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--ok-dot)" stroke-width="2.4"><polyline points="20 6 9 17 4 12"/></svg><span>' + esc(msg) + '</span>';
+  stack.appendChild(item);
+  setTimeout(() => { item.style.opacity = '0'; setTimeout(() => item.remove(), 200); }, 3400);
+}
+
+async function copyText(text) {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('已复制到剪贴板');
+  } catch (_) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    toast('已复制到剪贴板');
+  }
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function api(method, path, body) {
+  const opts = {
+    method,
+    headers: { 'Authorization': 'Bearer ' + getToken() }
+  };
+  if (body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const resp = await fetch('/api/v1/admin' + path, opts);
+  const text = await resp.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (_) {}
+  if (resp.status === 401) {
+    logout();
+    throw new Error('Token 无效或已过期，请重新登录');
+  }
+  if (!resp.ok) {
+    throw new Error((data && (data.error || data.message)) || text || ('HTTP ' + resp.status));
+  }
+  return data;
+}
+
+async function refreshAll(showSpin) {
+  const icon = document.getElementById('refreshIcon');
+  if (showSpin && icon) icon.classList.add('spin');
+  try {
+    const data = await api('GET', '/overview');
+    currentState = data;
+    document.getElementById('loginView').style.display = 'none';
+    document.getElementById('appView').style.display = 'block';
+    render(data);
+  } catch (e) {
+    if (document.getElementById('appView').style.display === 'block') {
+      toast(e.message, true);
+    } else {
+      showLogin(e.message);
+    }
+  } finally {
+    if (icon) setTimeout(() => icon.classList.remove('spin'), 260);
+  }
+}
+
+function render(data) {
+  const info = data.info || {};
+  document.getElementById('hdrName').textContent = info.name || info.hostname || 'agent';
+  document.getElementById('hdrVer').textContent = 'v' + (info.version || '');
+
+  document.getElementById('stHost').textContent = info.hostname || '-';
+  document.getElementById('stPlatform').textContent = `${info.os || '-'} / ${info.arch || '-'} · ${info.num_cpu || 0} CPUs`;
+
+  document.getElementById('stShell').textContent = (info.default_shell || '-') + (info.bash_bundled ? ' (bundled)' : '');
+  const shellEl = document.getElementById('stShellPath');
+  shellEl.textContent = info.bash_path || '系统默认 Shell';
+  shellEl.dataset.raw = info.bash_path || '';
+  shellEl.title = (info.bash_path || '') + ' (点击复制)';
+
+  document.getElementById('stDefaultProj').textContent = info.default_project || '-';
+  const pathEl = document.getElementById('stDefaultPath');
+  pathEl.textContent = info.project || '-';
+  pathEl.dataset.raw = info.project || '';
+  pathEl.title = (info.project || '') + ' (点击复制)';
+
+  const projects = (data.projects && data.projects.projects) || [];
+  const sessions = (data.sessions && data.sessions.sessions) || [];
+  const procs = data.processes || [];
+  const running = procs.filter(p => p.status === 'running').length;
+
+  document.getElementById('stSessions').textContent = `${sessions.length} 活跃 Session`;
+  document.getElementById('stProcs').textContent = `${running} 运行中进程 / 共 ${procs.length} 个托管进程`;
+
+  document.getElementById('projCountBadge').textContent = projects.length;
+  document.getElementById('sessCountBadge').textContent = sessions.length;
+  document.getElementById('procCountBadge').textContent = procs.length;
+
+  // Session project selector
+  const sel = document.getElementById('newSessProj');
+  const prevSel = sel.value;
+  sel.innerHTML = projects.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('');
+  if (prevSel && projects.some(p => p.name === prevSel)) {
+    sel.value = prevSel;
+  } else {
+    const def = projects.find(p => p.is_default);
+    if (def) sel.value = def.name;
+  }
+
+  // Projects table
+  if (!projects.length) {
+    document.getElementById('projectsWrap').innerHTML = `
+      <div class="empty">
+        <div class="empty-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></div>
+        <div>暂无登记项目，可在上方表单添加</div>
+      </div>`;
+  } else {
+    document.getElementById('projectsWrap').innerHTML = `
+      <table>
+        <thead><tr><th>名称</th><th>项目目录</th><th>模式</th><th>备注</th><th style="width:240px;">操作</th></tr></thead>
+        <tbody>
+          ${projects.map(p => `
+            <tr>
+              <td>
+                <div style="display:flex;align-items:center;gap:7px;">
+                  <strong>${esc(p.name)}</strong>
+                  ${p.is_default ? '<span class="badge ok">默认</span>' : ''}
+                </div>
+              </td>
+              <td>
+                <div class="path-cell">
+                  <span class="path-text" title="${esc(p.path)}">${esc(p.path)}</span>
+                  <button type="button" class="copy-mini" onclick="copyText(${JSON.stringify(p.path).replace(/"/g, '&quot;')})" title="复制路径">复制</button>
+                </div>
+              </td>
+              <td>${p.sandbox ? '<span class="badge warn">Sandbox</span>' : '<span class="badge muted">常规</span>'}</td>
+              <td style="color:var(--muted);">${esc(p.description || '-')}</td>
+              <td>
+                <div class="actions">
+                  ${p.is_default ? '' : `<button class="secondary sm" onclick="setDefault('${esc(p.name)}')">设为默认</button>`}
+                  <button class="secondary sm" onclick="quickSession('${esc(p.name)}')">建 Session</button>
+                  <button class="secondary sm" onclick="openEdit('${esc(p.name)}')">编辑</button>
+                  <button class="danger sm" onclick="removeProject('${esc(p.name)}')">删除</button>
+                </div>
+              </td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`;
+  }
+
+  // Sessions table
+  if (!sessions.length) {
+    document.getElementById('sessionsWrap').innerHTML = `
+      <div class="empty">
+        <div class="empty-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="8" x2="17" y2="8"/><line x1="7" y1="12" x2="13" y2="12"/></svg></div>
+        <div>当前无活跃 Session — 客户端可直接按项目名调用，或点击右上角新建强隔离 Session</div>
+      </div>`;
+  } else {
+    document.getElementById('sessionsWrap').innerHTML = `
+      <table>
+        <thead><tr><th>Session ID</th><th>绑定项目</th><th>当前工作目录</th><th>标签</th><th>运行中进程</th><th style="width:120px;">操作</th></tr></thead>
+        <tbody>
+          ${sessions.map(s => `
+            <tr>
+              <td class="mono"><strong>${esc(s.id)}</strong></td>
+              <td>${esc(s.project)} ${s.sandbox ? '<span class="badge warn">Sandbox</span>' : ''}</td>
+              <td><span class="path-text" title="${esc(s.cwd)}">${esc(s.cwd)}</span></td>
+              <td style="color:var(--muted);">${esc(s.label || '-')}</td>
+              <td><span class="badge ${s.proc_count > 0 ? 'ok' : 'muted'}">${s.proc_count || 0}</span></td>
+              <td><button class="danger sm" onclick="closeSession('${esc(s.id)}')">关闭 Session</button></td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`;
+  }
+
+  // Processes table
+  if (!procs.length) {
+    document.getElementById('procsWrap').innerHTML = `
+      <div class="empty">
+        <div class="empty-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div>
+        <div>暂无托管后台进程 — 通过 <code>remkit proc start</code> 或 MCP <code>remote_proc_start</code> 启动后将在此实时显示</div>
+      </div>`;
+  } else {
+    document.getElementById('procsWrap').innerHTML = `
+      <table>
+        <thead><tr><th>ID</th><th>作用域</th><th>PID</th><th>状态</th><th>命令</th><th style="width:150px;">操作</th></tr></thead>
+        <tbody>
+          ${procs.map(p => `
+            <tr>
+              <td class="mono"><strong>${esc(p.id)}</strong></td>
+              <td class="mono">${esc(p.scope || '-')}</td>
+              <td class="mono">${p.pid}</td>
+              <td><span class="badge ${p.status === 'running' ? 'ok' : (p.exit_code === 0 ? 'muted' : 'danger')}">${esc(p.status)}${p.status !== 'running' ? ' (' + p.exit_code + ')' : ''}</span></td>
+              <td class="mono">${esc(p.command)}</td>
+              <td>
+                <div class="actions">
+                  <button class="secondary sm" onclick="viewLogs('${esc(p.scope)}','${esc(p.id)}')">日志</button>
+                  ${p.status === 'running' ? `<button class="danger sm" onclick="killProc('${esc(p.scope)}','${esc(p.id)}')">终止</button>` : ''}
+                </div>
+              </td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`;
+  }
+}
+
+document.getElementById('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  setToken(document.getElementById('tokenInput').value.trim());
+  await refreshAll();
+});
+
+document.getElementById('addProjForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('POST', '/projects', {
+      name: document.getElementById('pName').value.trim(),
+      path: document.getElementById('pPath').value.trim(),
+      description: document.getElementById('pDesc').value.trim(),
+      sandbox: document.getElementById('pSandbox').checked,
+      set_default: document.getElementById('pDefault').checked,
+    });
+    document.getElementById('addProjForm').reset();
+    toast('项目已添加并写入 agent.json');
+    await refreshAll();
+  } catch (err) { toast(err.message, true); }
+});
+
+async function setDefault(name) {
+  try {
+    await api('POST', '/projects/default', { name });
+    toast(`默认项目已切换为 ${name}`);
+    await refreshAll();
+  } catch (err) { toast(err.message, true); }
+}
+
+async function removeProject(name) {
+  if (!confirm(`确定从配置中移除项目 "${name}"？（不会删除磁盘上的实际文件）`)) return;
+  try {
+    await api('DELETE', '/projects?name=' + encodeURIComponent(name));
+    toast(`已移除项目 ${name}`);
+    await refreshAll();
+  } catch (err) { toast(err.message, true); }
+}
+
+function openEdit(name) {
+  const projects = (currentState && currentState.projects && currentState.projects.projects) || [];
+  const p = projects.find(x => x.name === name);
+  if (!p) return;
+  document.getElementById('editTitle').textContent = '编辑项目：' + p.name;
+  document.getElementById('eName').value = p.name;
+  document.getElementById('ePath').value = p.path;
+  document.getElementById('eDesc').value = p.description || '';
+  document.getElementById('eSandbox').checked = !!p.sandbox;
+  document.getElementById('eDefault').checked = !!p.is_default;
+  document.getElementById('editModal').classList.add('open');
+}
+
+document.getElementById('editProjForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('PUT', '/projects', {
+      name: document.getElementById('eName').value,
+      path: document.getElementById('ePath').value.trim(),
+      description: document.getElementById('eDesc').value.trim(),
+      sandbox: document.getElementById('eSandbox').checked,
+      set_default: document.getElementById('eDefault').checked,
+    });
+    closeModal('editModal');
+    toast('项目配置已更新');
+    await refreshAll();
+  } catch (err) { toast(err.message, true); }
+});
+
+async function createSession() {
+  const project = document.getElementById('newSessProj').value;
+  const label = document.getElementById('newSessLabel').value.trim();
+  try {
+    const s = await api('POST', '/sessions', { project, label });
+    document.getElementById('newSessLabel').value = '';
+    toast(`已创建 Session ${s.id} (${s.project})`);
+    await refreshAll();
+  } catch (err) { toast(err.message, true); }
+}
+
+async function quickSession(project) {
+  try {
+    const s = await api('POST', '/sessions', { project });
+    toast(`已创建 Session ${s.id} (${s.project})`);
+    await refreshAll();
+  } catch (err) { toast(err.message, true); }
+}
+
+async function closeSession(id) {
+  try {
+    const res = await api('DELETE', '/sessions?id=' + encodeURIComponent(id));
+    toast(`已关闭 Session ${id}（清理进程: ${res.killed_procs || 0}）`);
+    await refreshAll();
+  } catch (err) { toast(err.message, true); }
+}
+
+async function viewLogs(scope, id) {
+  currentLogTarget = { scope, id };
+  await reloadCurrentLogs();
+  document.getElementById('logsModal').classList.add('open');
+}
+
+async function reloadCurrentLogs() {
+  if (!currentLogTarget) return;
+  const { scope, id } = currentLogTarget;
+  try {
+    const res = await api('GET', `/procs/logs?scope=${encodeURIComponent(scope)}&id=${encodeURIComponent(id)}&tail=200`);
+    document.getElementById('logsTitle').textContent = `进程日志：${id} (${scope})`;
+    document.getElementById('logsContent').textContent = res.logs || '(暂无输出)';
+  } catch (err) { toast(err.message, true); }
+}
+
+async function killProc(scope, id) {
+  try {
+    await api('DELETE', `/procs?scope=${encodeURIComponent(scope)}&id=${encodeURIComponent(id)}`);
+    toast(`已终止进程 ${id}`);
+    await refreshAll();
+  } catch (err) { toast(err.message, true); }
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeModal('editModal');
+    closeModal('logsModal');
+  }
+});
+
+syncThemeUI();
+if (getToken()) { refreshAll(); } else { showLogin(''); }
+</script>
+</body>
+</html>

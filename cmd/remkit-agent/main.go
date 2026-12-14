@@ -1,0 +1,309 @@
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"remkit/internal/agent"
+	"remkit/internal/protocol"
+	"remkit/internal/security"
+)
+
+func main() {
+	var (
+		configPath    = flag.String("config", "", "Path to agent.json config file (defaults to <exe_dir>/agent.json or ~/.remkit/agent.json)")
+		initConfig    = flag.Bool("init", false, "Generate a starter agent.json config file with a persistent random token and exit")
+		name          = flag.String("name", "", "Friendly name for this machine (e.g. win-dev, linux-build)")
+		description   = flag.String("description", "", "Short description of this machine")
+		listen        = flag.String("listen", "127.0.0.1:9876", "Address to listen on (use 0.0.0.0:9876 for LAN access)")
+		project       = flag.String("project", "", "Project directory on this machine (defaults to cwd)")
+		sandbox       = flag.Bool("sandbox", false, "Strictly restrict all file and command cwd paths inside --project")
+		bashExe       = flag.String("bash-exe", "", "Path to bash executable (e.g. bundled baocode-dev/bash-exe on Windows; or REMKIT_BASH_EXE)")
+		token         = flag.String("token", "", "Bearer auth token (falls back to REMKIT_TOKEN / agent.json; auto-generated and saved if empty)")
+		webUI         = flag.Bool("web", true, "Enable embedded Web management console at /")
+		tlsSelfSigned = flag.Bool("tls-self-signed", false, "Enable HTTPS with an auto-generated self-signed TLS certificate")
+		tlsHosts      = flag.String("tls-hosts", "", "Comma-separated extra IPs or hostnames for self-signed TLS certificate")
+		tlsCert       = flag.String("tls-cert", "", "Path to TLS certificate PEM file")
+		tlsKey        = flag.String("tls-key", "", "Path to TLS private key PEM file")
+		showVersion   = flag.Bool("version", false, "Print version and exit")
+	)
+	flag.Parse()
+
+	if *showVersion {
+		fmt.Printf("remkit-agent %s\n", protocol.Version)
+		return
+	}
+
+	// Track which flags were explicitly supplied on the command line so config file
+	// values are not overwritten by Go flag defaults.
+	visited := make(map[string]bool)
+	flag.Visit(func(f *flag.Flag) {
+		visited[f.Name] = true
+	})
+
+	resolvedCfgPath, explicitCfg, err := agent.ResolveAgentConfigPath(*configPath)
+	if err != nil {
+		log.Fatalf("resolve config path: %v", err)
+	}
+
+	if *initConfig {
+		if _, statErr := os.Stat(resolvedCfgPath); statErr == nil {
+			log.Fatalf("config file already exists: %s (remove it first or edit it directly)", resolvedCfgPath)
+		}
+		genToken, err := security.GenerateToken()
+		if err != nil {
+			log.Fatalf("generate token: %v", err)
+		}
+		projDir := strings.TrimSpace(*project)
+		if projDir == "" {
+			projDir, _ = os.Getwd()
+		}
+		hostName := strings.TrimSpace(*name)
+		if hostName == "" {
+			hostName, _ = os.Hostname()
+		}
+		starter := &agent.FileConfig{
+			Name:           hostName,
+			Description:    strings.TrimSpace(*description),
+			Listen:         *listen,
+			Project:        projDir,
+			DefaultProject: "default",
+			Projects: []protocol.ProjectConfig{
+				{
+					Name:        "default",
+					Path:        projDir,
+					Sandbox:     *sandbox,
+					Description: "Default project",
+				},
+			},
+			Sandbox:       agent.BoolPtr(*sandbox),
+			Token:         genToken,
+			BashExe:       strings.TrimSpace(*bashExe),
+			WebUI:         agent.BoolPtr(*webUI),
+			TLSSelfSigned: agent.BoolPtr(*tlsSelfSigned),
+		}
+		if err := agent.SaveFileConfig(resolvedCfgPath, starter); err != nil {
+			log.Fatalf("write config file %s: %v", resolvedCfgPath, err)
+		}
+		fmt.Printf("Created agent config: %s\n", resolvedCfgPath)
+		fmt.Printf("  Project : %s\n", starter.Project)
+		fmt.Printf("  Listen  : %s\n", starter.Listen)
+		fmt.Printf("  Token   : %s\n", starter.Token)
+		fmt.Println("Edit this file as needed, then run 'remkit-agent' to start.")
+		return
+	}
+
+	fileCfg, cfgExisted, err := agent.LoadFileConfig(resolvedCfgPath, explicitCfg)
+	if err != nil {
+		log.Fatalf("load config %s: %v", resolvedCfgPath, err)
+	}
+
+	var overrides agent.CLIOverrides
+	if visited["name"] {
+		overrides.Name = name
+	}
+	if visited["description"] {
+		overrides.Description = description
+	}
+	if visited["listen"] {
+		overrides.Listen = listen
+	}
+	if visited["project"] {
+		overrides.Project = project
+	}
+	if visited["sandbox"] {
+		overrides.Sandbox = sandbox
+	}
+	if visited["token"] {
+		overrides.Token = token
+	}
+	if visited["bash-exe"] {
+		overrides.BashExe = bashExe
+	}
+	if visited["web"] {
+		overrides.WebUI = webUI
+	}
+	if visited["tls-self-signed"] {
+		overrides.TLSSelfSigned = tlsSelfSigned
+	}
+	if visited["tls-hosts"] {
+		overrides.TLSHosts = tlsHosts
+	}
+	if visited["tls-cert"] {
+		overrides.TLSCert = tlsCert
+	}
+	if visited["tls-key"] {
+		overrides.TLSKey = tlsKey
+	}
+
+	settings := agent.MergeRuntimeSettings(fileCfg, os.Getenv, overrides)
+
+	generatedToken := false
+	persistedToken := false
+	if settings.Token == "" {
+		gen, err := security.GenerateToken()
+		if err != nil {
+			log.Fatalf("failed to generate token: %v", err)
+		}
+		settings.Token = gen
+		generatedToken = true
+
+		// Persist auto-generated token to agent.json so PC_A stays connected across PC_B restarts.
+		fileCfg.Token = gen
+		if err := agent.SaveFileConfig(resolvedCfgPath, fileCfg); err != nil {
+			log.Printf("warning: could not persist auto-generated token to %s: %v", resolvedCfgPath, err)
+		} else {
+			persistedToken = true
+			cfgExisted = true
+		}
+	}
+
+	ag, err := agent.New(agent.Config{
+		Name:           settings.Name,
+		Description:    settings.Description,
+		Project:        settings.Project,
+		DefaultProject: settings.DefaultProject,
+		Projects:       settings.Projects,
+		Sandbox:        settings.Sandbox,
+		Token:          settings.Token,
+		BashPath:       settings.BashExe,
+		ConfigPath:     resolvedCfgPath,
+		WebUI:          settings.WebUI,
+	})
+	if err != nil {
+		log.Fatalf("initialize agent: %v", err)
+	}
+
+	var tlsCfg *tls.Config
+	var certFingerprint string
+	scheme := "http"
+
+	if settings.TLSCert != "" || settings.TLSKey != "" {
+		if settings.TLSCert == "" || settings.TLSKey == "" {
+			log.Fatalf("both --tls-cert and --tls-key must be provided together")
+		}
+		cert, err := tls.LoadX509KeyPair(settings.TLSCert, settings.TLSKey)
+		if err != nil {
+			log.Fatalf("load TLS keypair: %v", err)
+		}
+		tlsCfg = &tls.Config{
+			MinVersion:   tls.VersionTLS12,
+			Certificates: []tls.Certificate{cert},
+		}
+		scheme = "https"
+	} else if settings.TLSSelfSigned {
+		cert, fp, err := security.GenerateSelfSignedCert(settings.TLSHosts)
+		if err != nil {
+			log.Fatalf("generate self-signed cert: %v", err)
+		}
+		certFingerprint = fp
+		tlsCfg = &tls.Config{
+			MinVersion:   tls.VersionTLS12,
+			Certificates: []tls.Certificate{cert},
+		}
+		scheme = "https"
+	}
+
+	ln, err := net.Listen("tcp", settings.Listen)
+	if err != nil {
+		log.Fatalf("listen on %s: %v", settings.Listen, err)
+	}
+
+	srv := &http.Server{
+		Handler:           ag.Handler(),
+		ReadHeaderTimeout: 30 * time.Second,
+		TLSConfig:         tlsCfg,
+	}
+
+	addr := ln.Addr().String()
+	displayHost := fmt.Sprintf("%s://%s", scheme, addr)
+	if strings.HasPrefix(addr, "0.0.0.0:") || strings.HasPrefix(addr, "[::]:") {
+		port := strings.TrimPrefix(addr, "0.0.0.0:")
+		port = strings.TrimPrefix(port, "[::]:")
+		displayHost = fmt.Sprintf("%s://<PC_B_IP>:%s", scheme, port)
+	}
+
+	defShell, bashPath, bashBundled := ag.ShellInfo()
+	fmt.Println("============================================================")
+	fmt.Printf("  remkit-agent v%s listening on %s (%s)\n", protocol.Version, addr, scheme)
+	if settings.Name != "" {
+		fmt.Printf("  Agent Name     : %s\n", settings.Name)
+	}
+	if cfgExisted {
+		fmt.Printf("  Config File    : %s\n", resolvedCfgPath)
+	}
+	fmt.Printf("  Project Dir    : %s (default=%s, total=%d)\n", ag.Project(), ag.DefaultProjectName(), len(ag.ProjectList().Projects))
+	fmt.Printf("  Sandbox Mode   : %v\n", settings.Sandbox)
+	if settings.WebUI {
+		fmt.Printf("  Web Console    : %s/\n", displayHost)
+	}
+	if bashPath != "" {
+		tag := ""
+		if bashBundled {
+			tag = " (bundled)"
+		}
+		fmt.Printf("  Default Shell  : %s -> %s%s\n", defShell, bashPath, tag)
+	} else {
+		fmt.Printf("  Default Shell  : %s\n", defShell)
+	}
+	if generatedToken {
+		suffix := "(auto-generated)"
+		if persistedToken {
+			suffix = fmt.Sprintf("(auto-generated & saved to %s)", resolvedCfgPath)
+		}
+		fmt.Printf("  Auth Token     : %s %s\n", settings.Token, suffix)
+	} else {
+		fmt.Printf("  Auth Token     : <configured>\n")
+	}
+	if certFingerprint != "" {
+		fmt.Printf("  TLS SHA-256    : %s\n", certFingerprint)
+	}
+	fmt.Println("------------------------------------------------------------")
+	fmt.Println("  Connect from PC_A:")
+	fpFlag := ""
+	if certFingerprint != "" {
+		fpFlag = fmt.Sprintf(" --tls-fingerprint %s", certFingerprint)
+	}
+	targetAlias := settings.Name
+	if targetAlias == "" {
+		targetAlias = "pc-b"
+	}
+	fmt.Printf("    remkit config set %s --host %s --token %s%s --default\n", targetAlias, displayHost, settings.Token, fpFlag)
+	fmt.Printf("    remkit info\n")
+	fmt.Println("============================================================")
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() {
+		if tlsCfg != nil {
+			errCh <- srv.Serve(tls.NewListener(ln, tlsCfg))
+		} else {
+			errCh <- srv.Serve(ln)
+		}
+	}()
+
+	select {
+	case err := <-errCh:
+		if err != nil && err != http.ErrServerClosed {
+			log.Fatalf("server error: %v", err)
+		}
+	case <-ctx.Done():
+		log.Println("shutting down remkit-agent...")
+		ag.ShutdownAll()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutCtx)
+	}
+}

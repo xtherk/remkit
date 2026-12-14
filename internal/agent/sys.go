@@ -1,0 +1,69 @@
+package agent
+
+import (
+	"os"
+	"os/exec"
+	"runtime"
+	"time"
+
+	"remkit/internal/protocol"
+)
+
+var probedToolchains = []string{
+	"git", "go", "python", "python3", "node", "npm", "pnpm",
+	"cargo", "rustc", "gcc", "g++", "clang", "cmake", "make",
+	"docker", "java", "dotnet", "pwsh", "bash",
+}
+
+func (a *Agent) Ping() *protocol.PingResult {
+	return &protocol.PingResult{
+		OK:      true,
+		Version: protocol.Version,
+		Time:    time.Now(),
+	}
+}
+
+func (a *Agent) SysInfo() *protocol.SysInfoResult {
+	hostname, _ := os.Hostname()
+	toolchains := make(map[string]string)
+	for _, tool := range probedToolchains {
+		if path, err := exec.LookPath(tool); err == nil {
+			toolchains[tool] = path
+		}
+	}
+	if a.shell.bashPath != "" {
+		toolchains["bash"] = a.shell.bashPath
+	}
+
+	a.mu.RLock()
+	defName, projList := a.snapshotProjectsLocked()
+	defProj := a.projects[defName]
+	activeSessions := len(a.sessions)
+	a.mu.RUnlock()
+
+	projPath := ""
+	sandbox := false
+	if defProj != nil {
+		projPath = defProj.cfg.Path
+		sandbox = defProj.cfg.Sandbox
+	}
+
+	return &protocol.SysInfoResult{
+		Name:           a.name,
+		Description:    a.description,
+		Hostname:       hostname,
+		OS:             runtime.GOOS,
+		Arch:           runtime.GOARCH,
+		NumCPU:         runtime.NumCPU(),
+		Project:        projPath,
+		DefaultProject: defName,
+		Projects:       projList,
+		ActiveSessions: activeSessions,
+		Sandbox:        sandbox,
+		DefaultShell:   a.shell.defaultShell,
+		BashPath:       a.shell.bashPath,
+		BashBundled:    a.shell.bashBundled,
+		Version:        protocol.Version,
+		Toolchains:     toolchains,
+	}
+}

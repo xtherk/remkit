@@ -1,0 +1,419 @@
+package client
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"remkit/internal/protocol"
+	"remkit/internal/security"
+)
+
+// Options configures a Client connecting from PC_A to a remote PC_B agent.
+type Options struct {
+	Host           string
+	Token          string
+	Insecure       bool
+	TLSFingerprint string
+	Timeout        time.Duration
+}
+
+// Client invokes remote tools on a remkit-agent instance.
+type Client struct {
+	baseURL string
+	token   string
+	http    *http.Client
+	reqSeq  atomic.Uint64
+}
+
+// New creates a new Client.
+func New(opts Options) (*Client, error) {
+	host := strings.TrimRight(strings.TrimSpace(opts.Host), "/")
+	if host == "" {
+		return nil, fmt.Errorf("host is required")
+	}
+	if !strings.HasPrefix(host, "http://") && !strings.HasPrefix(host, "https://") {
+		host = "http://" + host
+	}
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 5 * time.Minute
+	}
+
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = security.ClientTLSConfig(opts.Insecure, opts.TLSFingerprint)
+
+	return &Client{
+		baseURL: host,
+		token:   opts.Token,
+		http: &http.Client{
+			Transport: transport,
+			Timeout:   timeout,
+		},
+	}, nil
+}
+
+// Call executes a typed JSON-RPC 2.0 call against PC_B.
+func (c *Client) Call(ctx context.Context, method string, params any, out any) error {
+	var rawParams json.RawMessage
+	if params != nil {
+		b, err := json.Marshal(params)
+		if err != nil {
+			return fmt.Errorf("marshal params: %w", err)
+		}
+		rawParams = b
+	}
+
+	reqBody := protocol.RPCRequest{
+		JSONRPC: "2.0",
+		ID:      c.reqSeq.Add(1),
+		Method:  method,
+		Params:  rawParams,
+	}
+	payload, err := json.Marshal(reqBody)
+	if err != nil {
+		return fmt.Errorf("marshal rpc request: %w", err)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+protocol.RPCEndpoint, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	if c.token != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+c.token)
+	}
+
+	resp, err := c.http.Do(httpReq)
+	if err != nil {
+		return fmt.Errorf("connect to %s: %w", c.baseURL, err)
+	}
+	defer resp.Body.Close()
+
+	respBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("read response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("agent returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
+	}
+
+	var rpcResp protocol.RPCResponse
+	if err := json.Unmarshal(respBytes, &rpcResp); err != nil {
+		return fmt.Errorf("decode rpc response: %w", err)
+	}
+	if rpcResp.Error != nil {
+		return rpcResp.Error
+	}
+	if out != nil && len(rpcResp.Result) > 0 {
+		if err := json.Unmarshal(rpcResp.Result, out); err != nil {
+			return fmt.Errorf("decode rpc result: %w", err)
+		}
+	}
+	return nil
+}
+
+func (c *Client) Ping(ctx context.Context) (*protocol.PingResult, error) {
+	var res protocol.PingResult
+	err := c.Call(ctx, "sys.ping", nil, &res)
+	return &res, err
+}
+
+func (c *Client) SysInfo(ctx context.Context) (*protocol.SysInfoResult, error) {
+	var res protocol.SysInfoResult
+	err := c.Call(ctx, "sys.info", nil, &res)
+	return &res, err
+}
+
+func (c *Client) ProjectList(ctx context.Context) (*protocol.ProjectListResult, error) {
+	var res protocol.ProjectListResult
+	err := c.Call(ctx, "project.list", nil, &res)
+	return &res, err
+}
+
+func (c *Client) ProjectAdd(ctx context.Context, p protocol.ProjectAddParams) (*protocol.ProjectConfig, error) {
+	var res protocol.ProjectConfig
+	err := c.Call(ctx, "project.add", p, &res)
+	return &res, err
+}
+
+func (c *Client) ProjectUpdate(ctx context.Context, p protocol.ProjectUpdateParams) (*protocol.ProjectConfig, error) {
+	var res protocol.ProjectConfig
+	err := c.Call(ctx, "project.update", p, &res)
+	return &res, err
+}
+
+func (c *Client) ProjectRemove(ctx context.Context, name string) (*protocol.ProjectListResult, error) {
+	var res protocol.ProjectListResult
+	err := c.Call(ctx, "project.remove", protocol.ProjectNameParams{Name: name}, &res)
+	return &res, err
+}
+
+func (c *Client) ProjectSetDefault(ctx context.Context, name string) (*protocol.ProjectListResult, error) {
+	var res protocol.ProjectListResult
+	err := c.Call(ctx, "project.set_default", protocol.ProjectNameParams{Name: name}, &res)
+	return &res, err
+}
+
+func (c *Client) SessionCreate(ctx context.Context, p protocol.SessionCreateParams) (*protocol.SessionInfo, error) {
+	var res protocol.SessionInfo
+	err := c.Call(ctx, "session.create", p, &res)
+	return &res, err
+}
+
+func (c *Client) SessionList(ctx context.Context) (*protocol.SessionListResult, error) {
+	var res protocol.SessionListResult
+	err := c.Call(ctx, "session.list", nil, &res)
+	return &res, err
+}
+
+func (c *Client) SessionGet(ctx context.Context, id string) (*protocol.SessionInfo, error) {
+	var res protocol.SessionInfo
+	err := c.Call(ctx, "session.get", protocol.SessionIDParams{ID: id}, &res)
+	return &res, err
+}
+
+func (c *Client) SessionChdir(ctx context.Context, id, path string) (*protocol.SessionInfo, error) {
+	var res protocol.SessionInfo
+	err := c.Call(ctx, "session.chdir", protocol.SessionChdirParams{ID: id, Path: path}, &res)
+	return &res, err
+}
+
+func (c *Client) SessionClose(ctx context.Context, id string) (*protocol.SessionCloseResult, error) {
+	var res protocol.SessionCloseResult
+	err := c.Call(ctx, "session.close", protocol.SessionIDParams{ID: id}, &res)
+	return &res, err
+}
+
+func (c *Client) Ls(ctx context.Context, p protocol.LsParams) (*protocol.LsResult, error) {
+	var res protocol.LsResult
+	err := c.Call(ctx, "fs.ls", p, &res)
+	return &res, err
+}
+
+func (c *Client) Read(ctx context.Context, p protocol.ReadParams) (*protocol.ReadResult, error) {
+	var res protocol.ReadResult
+	err := c.Call(ctx, "fs.read", p, &res)
+	return &res, err
+}
+
+func (c *Client) Write(ctx context.Context, p protocol.WriteParams) (*protocol.WriteResult, error) {
+	var res protocol.WriteResult
+	err := c.Call(ctx, "fs.write", p, &res)
+	return &res, err
+}
+
+func (c *Client) Edit(ctx context.Context, p protocol.EditParams) (*protocol.EditResult, error) {
+	var res protocol.EditResult
+	err := c.Call(ctx, "fs.edit", p, &res)
+	return &res, err
+}
+
+func (c *Client) Glob(ctx context.Context, p protocol.GlobParams) (*protocol.GlobResult, error) {
+	var res protocol.GlobResult
+	err := c.Call(ctx, "fs.glob", p, &res)
+	return &res, err
+}
+
+func (c *Client) Grep(ctx context.Context, p protocol.GrepParams) (*protocol.GrepResult, error) {
+	var res protocol.GrepResult
+	err := c.Call(ctx, "fs.grep", p, &res)
+	return &res, err
+}
+
+func (c *Client) Stat(ctx context.Context, p protocol.StatParams) (*protocol.StatResult, error) {
+	var res protocol.StatResult
+	err := c.Call(ctx, "fs.stat", p, &res)
+	return &res, err
+}
+
+func (c *Client) Mkdir(ctx context.Context, p protocol.MkdirParams) (*protocol.MkdirResult, error) {
+	var res protocol.MkdirResult
+	err := c.Call(ctx, "fs.mkdir", p, &res)
+	return &res, err
+}
+
+func (c *Client) Rm(ctx context.Context, p protocol.RmParams) (*protocol.RmResult, error) {
+	var res protocol.RmResult
+	err := c.Call(ctx, "fs.rm", p, &res)
+	return &res, err
+}
+
+func (c *Client) Mv(ctx context.Context, p protocol.MvParams) (*protocol.MvResult, error) {
+	var res protocol.MvResult
+	err := c.Call(ctx, "fs.mv", p, &res)
+	return &res, err
+}
+
+func (c *Client) Exec(ctx context.Context, p protocol.ExecParams) (*protocol.ExecResult, error) {
+	var res protocol.ExecResult
+	err := c.Call(ctx, "exec.run", p, &res)
+	return &res, err
+}
+
+// Bash executes a command specifically with bash (bundled baocode-dev/bash-exe on Windows,
+// native /bin/bash on Linux/macOS).
+func (c *Client) Bash(ctx context.Context, command, cwd string, timeoutSec int) (*protocol.ExecResult, error) {
+	return c.Exec(ctx, protocol.ExecParams{
+		Command:    command,
+		Cwd:        cwd,
+		Shell:      "bash",
+		TimeoutSec: timeoutSec,
+	})
+}
+
+// BaseURL returns the configured remote agent base URL.
+func (c *Client) BaseURL() string {
+	return c.baseURL
+}
+
+func (c *Client) ProcStart(ctx context.Context, p protocol.ProcStartParams) (*protocol.ProcInfo, error) {
+	var res protocol.ProcInfo
+	err := c.Call(ctx, "proc.start", p, &res)
+	return &res, err
+}
+
+func (c *Client) ProcList(ctx context.Context, p ...protocol.ProcListParams) (*protocol.ProcListResult, error) {
+	var params any
+	if len(p) > 0 {
+		params = p[0]
+	}
+	var res protocol.ProcListResult
+	err := c.Call(ctx, "proc.list", params, &res)
+	return &res, err
+}
+
+func (c *Client) ProcStatus(ctx context.Context, p protocol.ProcStatusParams) (*protocol.ProcStatusResult, error) {
+	var res protocol.ProcStatusResult
+	err := c.Call(ctx, "proc.status", p, &res)
+	return &res, err
+}
+
+func (c *Client) ProcKill(ctx context.Context, p protocol.ProcKillParams) (*protocol.ProcKillResult, error) {
+	var res protocol.ProcKillResult
+	err := c.Call(ctx, "proc.kill", p, &res)
+	return &res, err
+}
+
+// UploadFile streams a local file on PC_A to a remote path on PC_B.
+func (c *Client) UploadFile(ctx context.Context, localPath, remotePath string) (*protocol.TransferResult, error) {
+	return c.UploadFileScoped(ctx, localPath, remotePath, protocol.ScopeParams{})
+}
+
+// UploadFileScoped streams a local file to a remote path within a specific session or project.
+func (c *Client) UploadFileScoped(ctx context.Context, localPath, remotePath string, scope protocol.ScopeParams) (*protocol.TransferResult, error) {
+	f, err := os.Open(localPath)
+	if err != nil {
+		return nil, fmt.Errorf("open local file: %w", err)
+	}
+	defer f.Close()
+
+	q := url.Values{}
+	q.Set("path", remotePath)
+	if scope.SessionID != "" {
+		q.Set("session_id", scope.SessionID)
+	}
+	if scope.Project != "" {
+		q.Set("project", scope.Project)
+	}
+	u := fmt.Sprintf("%s%s?%s", c.baseURL, protocol.TransferPath, q.Encode())
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u, f)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("upload to %s: %w", c.baseURL, err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("upload failed (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var res protocol.TransferResult
+	if err := json.Unmarshal(body, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// DownloadFile streams a remote file on PC_B to a local path on PC_A.
+func (c *Client) DownloadFile(ctx context.Context, remotePath, localPath string) (*protocol.TransferResult, error) {
+	return c.DownloadFileScoped(ctx, remotePath, localPath, protocol.ScopeParams{})
+}
+
+// DownloadFileScoped streams a remote file within a specific session or project to a local path on PC_A.
+func (c *Client) DownloadFileScoped(ctx context.Context, remotePath, localPath string, scope protocol.ScopeParams) (*protocol.TransferResult, error) {
+	q := url.Values{}
+	q.Set("path", remotePath)
+	if scope.SessionID != "" {
+		q.Set("session_id", scope.SessionID)
+	}
+	if scope.Project != "" {
+		q.Set("project", scope.Project)
+	}
+	u := fmt.Sprintf("%s%s?%s", c.baseURL, protocol.TransferPath, q.Encode())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("download from %s: %w", c.baseURL, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, fmt.Errorf("download failed (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
+		return nil, err
+	}
+	out, err := os.Create(localPath)
+	if err != nil {
+		return nil, err
+	}
+	hasher := sha256.New()
+	n, copyErr := io.Copy(io.MultiWriter(out, hasher), resp.Body)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return nil, copyErr
+	}
+	if closeErr != nil {
+		return nil, closeErr
+	}
+
+	absLocal, _ := filepath.Abs(localPath)
+	return &protocol.TransferResult{
+		Path:   absLocal,
+		Bytes:  n,
+		SHA256: hex.EncodeToString(hasher.Sum(nil)),
+	}, nil
+}

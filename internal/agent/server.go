@@ -1,0 +1,518 @@
+package agent
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"remkit/internal/protocol"
+	"remkit/internal/security"
+)
+
+// Config holds runtime configuration for the remote agent.
+type Config struct {
+	Name           string
+	Description    string
+	Project        string
+	DefaultProject string
+	Projects       []protocol.ProjectConfig
+	Sandbox        bool
+	Token          string
+	BashPath       string // Optional explicit path to bash / baocode-dev/bash-exe
+	ConfigPath     string // Optional agent.json path to persist dynamic project edits
+	WebUI          bool   // Serve embedded Web management console at "/"
+}
+
+// Agent executes local filesystem, search, process, and shell operations on PC_B.
+type Agent struct {
+	mu             sync.RWMutex
+	name           string
+	description    string
+	configPath     string
+	webUI          bool
+	projects       map[string]*projectEntry
+	defaultProject string
+	sessions       map[string]*sessionEntry
+	sessionSeq     atomic.Uint64
+	shell          shellRuntime
+	token          string
+}
+
+// New creates a new Agent instance.
+func New(cfg Config) (*Agent, error) {
+	if strings.TrimSpace(cfg.Token) == "" {
+		return nil, errors.New("agent token cannot be empty")
+	}
+	a := &Agent{
+		name:        strings.TrimSpace(cfg.Name),
+		description: strings.TrimSpace(cfg.Description),
+		configPath:  strings.TrimSpace(cfg.ConfigPath),
+		webUI:       cfg.WebUI,
+		sessions:    make(map[string]*sessionEntry),
+		token:       cfg.Token,
+	}
+	if err := a.initProjects(cfg); err != nil {
+		return nil, err
+	}
+	a.shell = detectShellRuntime(cfg.BashPath, a.Project())
+	return a, nil
+}
+
+// ShellInfo returns the detected default shell name and resolved bash path.
+func (a *Agent) ShellInfo() (defaultShell, bashPath string, bundled bool) {
+	return a.shell.defaultShell, a.shell.bashPath, a.shell.bashBundled
+}
+
+// Project returns the resolved default project directory.
+func (a *Agent) Project() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if entry, ok := a.projects[a.defaultProject]; ok {
+		return entry.cfg.Path
+	}
+	return ""
+}
+
+// DefaultProjectName returns the name of the default project.
+func (a *Agent) DefaultProjectName() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.defaultProject
+}
+
+// Handler returns the HTTP handler serving Web UI, Admin API, RPC, file transfer, and health endpoints.
+func (a *Agent) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc(protocol.HealthEndpoint, a.handleHealth)
+	mux.HandleFunc(protocol.RPCEndpoint, a.requireAuth(a.handleRPC))
+	mux.HandleFunc(protocol.TransferPath, a.requireAuth(a.handleTransfer))
+	a.registerWebRoutes(mux)
+	return mux
+}
+
+func (a *Agent) handleHealth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":      true,
+		"version": protocol.Version,
+	})
+}
+
+func (a *Agent) requireAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		token := ""
+		if strings.HasPrefix(auth, "Bearer ") {
+			token = strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+		}
+		if !security.ValidateToken(a.token, token) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"error": "unauthorized: invalid or missing bearer token",
+			})
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (a *Agent) handleRPC(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	defer r.Body.Close()
+
+	// Limit JSON-RPC payload to 32 MiB.
+	body, err := io.ReadAll(io.LimitReader(r.Body, 32*1024*1024))
+	if err != nil {
+		writeRPCError(w, nil, protocol.ErrCodeParse, fmt.Sprintf("read body: %v", err))
+		return
+	}
+
+	var req protocol.RPCRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		writeRPCError(w, nil, protocol.ErrCodeParse, fmt.Sprintf("invalid json: %v", err))
+		return
+	}
+	if req.Method == "" {
+		writeRPCError(w, req.ID, protocol.ErrCodeInvalidRequest, "method is required")
+		return
+	}
+
+	result, rpcErr := a.dispatch(r, req.Method, req.Params)
+	if rpcErr != nil {
+		writeRPCError(w, req.ID, rpcErr.Code, rpcErr.Message)
+		return
+	}
+
+	rawResult, err := json.Marshal(result)
+	if err != nil {
+		writeRPCError(w, req.ID, protocol.ErrCodeInternal, fmt.Sprintf("encode result: %v", err))
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(protocol.RPCResponse{
+		JSONRPC: "2.0",
+		ID:      req.ID,
+		Result:  rawResult,
+	})
+}
+
+func (a *Agent) dispatch(r *http.Request, method string, rawParams json.RawMessage) (any, *protocol.RPCError) {
+	switch method {
+	case "sys.ping":
+		return a.Ping(), nil
+	case "sys.info":
+		return a.SysInfo(), nil
+
+	case "project.list":
+		return a.ProjectList(), nil
+	case "project.add":
+		var p protocol.ProjectAddParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.ProjectAdd(p))
+	case "project.update":
+		var p protocol.ProjectUpdateParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.ProjectUpdate(p))
+	case "project.remove":
+		var p protocol.ProjectNameParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.ProjectRemove(p))
+	case "project.set_default":
+		var p protocol.ProjectNameParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.ProjectSetDefault(p))
+
+	case "session.create":
+		var p protocol.SessionCreateParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.SessionCreate(p))
+	case "session.list":
+		return a.SessionList(), nil
+	case "session.get":
+		var p protocol.SessionIDParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.SessionGet(p))
+	case "session.chdir":
+		var p protocol.SessionChdirParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.SessionChdir(p))
+	case "session.close":
+		var p protocol.SessionIDParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.SessionClose(p))
+
+	case "fs.ls":
+		var p protocol.LsParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.Ls(p))
+
+	case "fs.read":
+		var p protocol.ReadParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.Read(p))
+
+	case "fs.write":
+		var p protocol.WriteParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.Write(p))
+
+	case "fs.edit":
+		var p protocol.EditParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.Edit(p))
+
+	case "fs.glob":
+		var p protocol.GlobParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.Glob(p))
+
+	case "fs.grep":
+		var p protocol.GrepParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.Grep(p))
+
+	case "fs.stat":
+		var p protocol.StatParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.Stat(p))
+
+	case "fs.mkdir":
+		var p protocol.MkdirParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.Mkdir(p))
+
+	case "fs.rm":
+		var p protocol.RmParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.Rm(p))
+
+	case "fs.mv":
+		var p protocol.MvParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.Mv(p))
+
+	case "exec.run":
+		var p protocol.ExecParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.Exec(r.Context(), p))
+
+	case "proc.start":
+		var p protocol.ProcStartParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.ProcStart(p))
+
+	case "proc.list":
+		var p protocol.ProcListParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.ProcList(p))
+
+	case "proc.status":
+		var p protocol.ProcStatusParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.ProcStatus(p))
+
+	case "proc.kill":
+		var p protocol.ProcKillParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.ProcKill(p))
+
+	default:
+		return nil, &protocol.RPCError{
+			Code:    protocol.ErrCodeMethodNotFound,
+			Message: fmt.Sprintf("unknown method %q", method),
+		}
+	}
+}
+
+func (a *Agent) handleTransfer(w http.ResponseWriter, r *http.Request) {
+	remotePath := r.URL.Query().Get("path")
+	if strings.TrimSpace(remotePath) == "" {
+		http.Error(w, "query parameter 'path' is required", http.StatusBadRequest)
+		return
+	}
+	sc, rpcErr := a.resolveScope(protocol.ScopeParams{
+		SessionID: r.URL.Query().Get("session_id"),
+		Project:   r.URL.Query().Get("project"),
+	})
+	if rpcErr != nil {
+		http.Error(w, rpcErr.Message, http.StatusNotFound)
+		return
+	}
+	target, err := sc.paths.Resolve(remotePath)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+
+	switch r.Method {
+	case http.MethodPut:
+		defer r.Body.Close()
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		tmp, err := os.CreateTemp(filepath.Dir(target), ".remkit-up-*")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		tmpName := tmp.Name()
+		cleanup := true
+		defer func() {
+			if cleanup {
+				_ = os.Remove(tmpName)
+			}
+		}()
+
+		hasher := sha256.New()
+		n, err := io.Copy(io.MultiWriter(tmp, hasher), r.Body)
+		if cerr := tmp.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if err := os.Rename(tmpName, target); err != nil {
+			// Fallback copy on Windows if target exists
+			if rerr := copyFileFallback(tmpName, target); rerr != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		} else {
+			cleanup = false
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(protocol.TransferResult{
+			Path:   target,
+			Bytes:  n,
+			SHA256: hex.EncodeToString(hasher.Sum(nil)),
+		})
+
+	case http.MethodGet:
+		info, err := os.Stat(target)
+		if err != nil {
+			if os.IsNotExist(err) {
+				http.Error(w, "file not found", http.StatusNotFound)
+				return
+			}
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if info.IsDir() {
+			http.Error(w, "cannot download a directory", http.StatusBadRequest)
+			return
+		}
+		f, err := os.Open(target)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		defer f.Close()
+
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("X-Remkit-Path", target)
+		_, _ = io.Copy(w, f)
+
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func copyFileFallback(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+func decodeParams(raw json.RawMessage, dst any) error {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	return json.Unmarshal(raw, dst)
+}
+
+func wrapRes[T any](res T, err error) (any, *protocol.RPCError) {
+	if err == nil {
+		return res, nil
+	}
+	var rpcErr *protocol.RPCError
+	if errors.As(err, &rpcErr) {
+		return nil, rpcErr
+	}
+	return nil, internalErr(err.Error())
+}
+
+func writeRPCError(w http.ResponseWriter, id any, code int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(protocol.RPCResponse{
+		JSONRPC: "2.0",
+		ID:      id,
+		Error: &protocol.RPCError{
+			Code:    code,
+			Message: msg,
+		},
+	})
+}
+
+func invalidParamsErr(msg string) *protocol.RPCError {
+	return &protocol.RPCError{Code: protocol.ErrCodeInvalidParams, Message: msg}
+}
+
+func forbiddenErr(err error) *protocol.RPCError {
+	return &protocol.RPCError{Code: protocol.ErrCodeForbidden, Message: err.Error()}
+}
+
+func notFoundErr(msg string) *protocol.RPCError {
+	return &protocol.RPCError{Code: protocol.ErrCodeNotFound, Message: msg}
+}
+
+func conflictErr(msg string) *protocol.RPCError {
+	return &protocol.RPCError{Code: protocol.ErrCodeConflict, Message: msg}
+}
+
+func internalErr(msg string) *protocol.RPCError {
+	return &protocol.RPCError{Code: protocol.ErrCodeInternal, Message: msg}
+}
+
+func mapOSErr(err error) *protocol.RPCError {
+	if os.IsNotExist(err) {
+		return notFoundErr(err.Error())
+	}
+	if os.IsPermission(err) {
+		return forbiddenErr(err)
+	}
+	return internalErr(err.Error())
+}
