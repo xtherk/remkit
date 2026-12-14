@@ -32,7 +32,7 @@ type Config struct {
 	WebUI          bool   // Serve embedded Web management console at "/"
 }
 
-// Agent executes local filesystem, search, process, and shell operations on PC_B.
+// Agent executes local filesystem, search, process, and shell operations on the host.
 type Agent struct {
 	mu             sync.RWMutex
 	name           string

@@ -4,7 +4,7 @@
 
 ## 为什么用 remkit？
 
-- **抹平 Windows 与 Linux 平台差异**：Linux / macOS 原生使用 `/bin/bash`；Windows 自动集成预编译的 [`baocode-dev/bash-exe`](https://github.com/baocode-dev/bash-exe)（内置 Bash 5.3 与 `rg`/`fd`/`jq`/`sd`/`sed`/`awk`/`tar`/`diff`/`rsync` 等 80+ 常用工具，强制 UTF-8 避免中文 GBK 乱码），同一套命令两端一致执行。
+- **抹平 Windows 与 Linux 平台差异**：Linux / macOS 原生使用 `/bin/bash`；Windows 自动集成预编译的 [`baocode-dev/bash-exe`](https://github.com/baocode-dev/bash-exe)（内置 Bash 5.3 与 `rg`/`fd`/`jq`/`sd`/`sed`/`awk`/`tar`/`diff`/`rsync` 等 80+ 常用工具，强制 UTF-8 避免中文 GBK 乱码），`pwsh`/`powershell`/`cmd` 同样默认启用 UTF-8 并正确处理带空格引号路径；同一套命令两端一致执行。
 - **一台远端机只跑一个 Agent，管多个项目**：远端 `remkit-agent` 内置轻量 Web 控制台，可随时添加/编辑/删除项目，自动持久化到 `agent.json`；引入 `session_id` 强隔离上下文，不同任务互不干扰。
 - **高可靠文件读写与代码编辑**：原子写盘、自动保留 CRLF/LF、UTF-8 BOM 与 POSIX 权限位（`0755`/`0600`）；批量 `edit` 基于编辑前快照定位，防串改、防重叠，支持 `--dry-run`、乐观锁（`expected_sha256`）与 Unified Diff 输出。
 - **多种本地接入形态**：单个 `remkit` 二进制同时涵盖一次性 CLI、交互式远程 Shell、本地 HTTP 网关与标准 MCP Server（`remkit mcp`），并配套 Agent Skill，人类、脚本与 AI 编程助手均可开箱即用。
@@ -75,8 +75,9 @@ make build-all  # 全平台交叉编译
 ./remkit-agent --listen 0.0.0.0:9876 --project /path/to/your-project --tls-self-signed
 ```
 
+> - **监听地址（`--listen`）**：默认仅监听 `127.0.0.1:9876`（本机回环）；需要跨机器/局域网连接时请显式指定 `--listen 0.0.0.0:9876`。
 > - **项目目录（`--project`）**：默认为启动时的当前目录 `cwd`。默认模式下相对路径落在项目目录内，绝对路径允许访问外部文件；如需严格限制仅可访问项目目录内部，可添加 `--sandbox`。
-> - **Web 控制台**：启动后用浏览器访问 `http(s)://<远端IP>:9876/`，输入启动日志打印的 Token 登录，即可可视化管理项目列表、查看活跃 Session 和后台进程日志（如需关闭 Web 页面，可加 `--web=false`）。
+> - **Web 控制台**：启动后用浏览器访问 `http(s)://<远端IP>:9876/`，输入启动日志打印的 Token 登录，即可可视化管理项目列表、查看活跃 Session 和后台进程日志（支持明/暗双主题；如需关闭 Web 页面，可加 `--web=false`）。
 
 ---
 
@@ -92,7 +93,7 @@ remkit config set dev-server \
   --description "远端开发机" \
   --default
 
-# 检测连通性与远端环境（OS、项目列表、工具链、Bash 状态）
+# 检测连通性与远端环境（OS、项目列表、工具链含 Windows 多版本 VS/MSBuild/MSVC 能力、Bash 状态）
 remkit ping
 remkit info
 ```
@@ -125,7 +126,7 @@ remkit upload ./artifact.zip releases/artifact.zip
 remkit download dist/app.bin ./app.bin
 ```
 
-> 所有子命令均支持全局 `--json` 参数，便于在 Python / Node.js / Shell 脚本中直接解析。
+> 所有子命令均支持离线 `--help`（如 `remkit config --help`、`remkit edit --help`）以及全局 `--json` 参数，便于在 Python / Node.js / Shell 脚本与 AI 中直接使用。
 
 #### 3. 形态 B：交互式远程 Shell
 

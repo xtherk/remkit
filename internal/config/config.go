@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Target represents connection settings for one remote PC_B agent.
+// Target represents connection settings for one remote agent.
 type Target struct {
 	Host           string `json:"host"`
 	Token          string `json:"token"`
@@ -18,7 +18,7 @@ type Target struct {
 	TLSFingerprint string `json:"tls_fingerprint,omitempty"`
 }
 
-// Store holds named remote targets on PC_A (~/.remkit/config.json).
+// Store holds named remote targets (~/.remkit/config.json).
 type Store struct {
 	Default string            `json:"default,omitempty"`
 	Targets map[string]Target `json:"targets"`

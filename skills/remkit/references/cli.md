@@ -1,6 +1,6 @@
 # remkit CLI — AI Agent Operating Guide
 
-This guide is for AI coding agents invoking the local `remkit` CLI (on PC_A) via a shell/terminal tool to inspect, edit, build, and run code on a remote machine (PC_B running `remkit-agent`).
+This guide is for AI coding agents invoking the local `remkit` CLI via a shell/terminal tool to inspect, edit, build, and run code on a remote host (running `remkit-agent`).
 
 ---
 
@@ -13,7 +13,7 @@ Follow this sequence when asked to work on a remote machine:
    remkit info --json
    remkit project list --json
    ```
-   Check `default_shell`, `bash_bundled`, and registered `projects` (`name`, `path`, `sandbox`, `description`).
+   Check `default_shell`, `bash_bundled`, `toolchains` (on Windows with multiple Visual Studio versions, use `toolchains.msbuild_cpp` / `vcvars64` or inspect `vs_instances[].vc_toolsets` for C++ builds), and registered `projects` (`name`, `path`, `sandbox`, `description`).
 2. **Create an isolated session for the target project** (recommended for multi-step work):
    ```bash
    remkit session create <project_name> --label "<task>" --json
@@ -27,7 +27,7 @@ Follow this sequence when asked to work on a remote machine:
    - Use `--dry-run` on risky/batch edits to inspect the Unified Diff first.
    - Pass `--expected-sha256 <hash>` from `read` to prevent race conditions.
 5. **Build / test / run via `remkit bash`**:
-   `remkit bash` runs `bash.exe` (with built-in `rg`, `fd`, `jq`, `sed`, `awk`, UTF-8) on Windows PC_B and `/bin/bash` on Linux PC_B — **write standard POSIX Bash commands regardless of PC_B's OS**.
+   `remkit bash` runs `bash.exe` (with built-in `rg`, `fd`, `jq`, `sed`, `awk`, UTF-8) on Windows hosts and `/bin/bash` on Linux/macOS hosts — **write standard POSIX Bash commands regardless of the remote OS**.
 6. **Clean up**:
    Close your session when finished (automatically terminates background processes started inside it):
    ```bash
@@ -45,7 +45,7 @@ Place global flags **before** the subcommand (or set environment variables for t
 | `-t, --target <name>` | `REMKIT_TARGET` | Named target in `~/.remkit/config.json` |
 | `-H, --host <url>` | `REMKIT_HOST` | Remote agent URL |
 | `--token <token>` | `REMKIT_TOKEN` | Bearer token |
-| `-p, --project <name>` | `REMKIT_PROJECT` | Registered project name on PC_B |
+| `-p, --project <name>` | `REMKIT_PROJECT` | Registered project name on the remote agent |
 | `-s, --session <id>` | `REMKIT_SESSION` | Isolated session ID (overrides `-p`) |
 | `--tls-fingerprint <hex>` | `REMKIT_TLS_FINGERPRINT` | Pinned self-signed TLS SHA-256 |
 | `--json` | — | Emit machine-readable JSON output |
@@ -59,7 +59,7 @@ Place global flags **before** the subcommand (or set environment variables for t
 remkit ping --json
 remkit info --json
 remkit project list --json
-remkit project add <name> --path <abs_dir_on_pc_b> [--sandbox] [--description "..."] [--default]
+remkit project add <name> --path <abs_remote_dir> [--sandbox] [--description "..."] [--default]
 remkit project default <name>
 remkit project rm <name>
 
@@ -92,7 +92,7 @@ line 1
 line 2
 EOF
 
-# Write from a local file on PC_A
+# Write from a local file
 remkit -s <sid> write <path> --file ./local_file.py
 
 # Single exact replacement (prints Unified Diff)
@@ -114,8 +114,9 @@ EOF
 remkit -s <sid> bash 'go test ./... && echo "OK"'
 remkit -s <sid> bash --cwd sub --timeout 300 'npm run build'
 
-# Explicit shell override when needed (pwsh, powershell, cmd, sh)
+# Explicit shell override when needed (pwsh, powershell, cmd, sh — UTF-8 enabled on Windows)
 remkit -s <sid> exec --shell pwsh 'Get-ChildItem'
+remkit -s <sid> exec --shell cmd 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" && cl /?'
 
 # Long-running servers / watchers (scoped to session_id!)
 remkit -s <sid> proc start 'npm run dev' --json       # returns proc-1
@@ -124,7 +125,7 @@ remkit -s <sid> proc status proc-1 --tail 100
 remkit -s <sid> proc kill proc-1
 ```
 
-### Binary & Large File Transfer (PC_A <-> PC_B)
+### Binary & Large File Transfer (Local <-> Remote)
 Use `upload` / `download` (aliases `push` / `pull`) for binaries, archives, images, or large files — never `read` / `write`:
 ```bash
 remkit -s <sid> upload ./local.zip artifacts/remote.zip
@@ -139,4 +140,4 @@ remkit -s <sid> download dist/app.bin ./app.bin
 - **Avoid shell-quoting nightmares on multiline edits**: Always pipe `--edits-json -` or `--old-file`/`--new-file` instead of putting raw quotes/newlines inside `--old`/`--new`.
 - **Flags before commands**: Global flags (`-t`, `-p`, `-s`, `--json`) go *before* the subcommand; subcommand flags may appear before or after positional arguments (except `bash`/`exec`/`proc start`, where flags stop at the command string).
 - **Check exit codes & JSON errors**: Non-zero exit code indicates failure; error details print to `stderr`.
-- **Always close sessions**: Call `remkit session close <id>` at the end of a task so dev servers or watchers don't linger on PC_B.
+- **Always close sessions**: Call `remkit session close <id>` at the end of a task so dev servers or watchers don't linger on the remote host.

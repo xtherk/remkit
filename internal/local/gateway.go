@@ -10,10 +10,10 @@ import (
 	"remkit/internal/protocol"
 )
 
-// GatewayHandler creates a local loopback HTTP handler on PC_A pre-authenticated to PC_B.
+// GatewayHandler creates a local loopback HTTP handler pre-authenticated to a remote agent.
 // It exposes:
 //   - GET  /healthz      : local gateway status + remote ping
-//   - POST /api/v1/rpc   : JSON-RPC 2.0 proxy to PC_B (no token needed on localhost)
+//   - POST /api/v1/rpc   : JSON-RPC 2.0 proxy to the remote agent (no token needed on localhost)
 //   - POST /mcp          : Streamable HTTP MCP endpoint for HTTP-based AI clients
 func GatewayHandler(c *client.Client) http.Handler {
 	mcpSrv := mcp.NewServer(c, nil, nil)

@@ -15,8 +15,8 @@ import (
 
 const mcpProtocolVersion = "2024-11-05"
 
-// Server exposes all remote PC_B capabilities as an MCP (Model Context Protocol)
-// JSON-RPC 2.0 stdio server on PC_A so AI coding agents can operate PC_B natively.
+// Server exposes all remote agent capabilities as an MCP (Model Context Protocol)
+// JSON-RPC 2.0 server so AI coding agents can operate the remote host natively.
 type Server struct {
 	client *client.Client
 	in     io.Reader
@@ -512,7 +512,7 @@ func (s *Server) toolDefinitions() []toolDef {
 	scopedObj := func(props map[string]any, required ...string) map[string]any {
 		props["project"] = map[string]any{
 			"type":        "string",
-			"description": "Optional registered project name on PC_B (see remote_projects). Defaults to the agent's default project.",
+			"description": "Optional registered project name on the remote agent (see remote_projects). Defaults to the agent's default project.",
 		}
 		props["session_id"] = map[string]any{
 			"type":        "string",
@@ -524,37 +524,37 @@ func (s *Server) toolDefinitions() []toolDef {
 	return []toolDef{
 		{
 			Name:        "remote_sysinfo",
-			Description: "Inspect the remote host (PC_B): name, description, OS, CPU arch, hostname, registered projects, default shell, and installed dev toolchains.",
+			Description: "Inspect the remote host: name, description, OS, CPU arch, hostname, registered projects, default shell, and installed dev toolchains.",
 			InputSchema: obj(map[string]any{}),
 		},
 		{
 			Name:        "remote_projects",
-			Description: "List all projects registered on the remote agent (PC_B), including their names, directory paths, sandbox flags, descriptions, and default project.",
+			Description: "List all projects registered on the remote agent, including their names, directory paths, sandbox flags, descriptions, and default project.",
 			InputSchema: obj(map[string]any{}),
 		},
 		{
 			Name:        "remote_session_create",
-			Description: "Create an isolated session bound to a named project on PC_B. Returns a session_id with isolated cwd, sandbox policy, and background process table.",
+			Description: "Create an isolated session bound to a named project on the remote host. Returns a session_id with isolated cwd, sandbox policy, and background process table.",
 			InputSchema: obj(map[string]any{
-				"project": map[string]any{"type": "string", "description": "Registered project name on PC_B (defaults to agent's default project)."},
+				"project": map[string]any{"type": "string", "description": "Registered project name on the remote agent (defaults to agent's default project)."},
 				"label":   map[string]any{"type": "string", "description": "Optional human-readable label for this session."},
 			}),
 		},
 		{
 			Name:        "remote_session_list",
-			Description: "List all active isolated sessions on PC_B.",
+			Description: "List all active isolated sessions on the remote host.",
 			InputSchema: obj(map[string]any{}),
 		},
 		{
 			Name:        "remote_session_close",
-			Description: "Close an isolated session on PC_B and terminate all background processes started inside it.",
+			Description: "Close an isolated session on the remote host and terminate all background processes started inside it.",
 			InputSchema: obj(map[string]any{
 				"id": map[string]any{"type": "string", "description": "Session ID to close (e.g. sess-1)."},
 			}, "id"),
 		},
 		{
 			Name:        "remote_ls",
-			Description: "List files and directories on the remote machine (PC_B).",
+			Description: "List files and directories on the remote host.",
 			InputSchema: scopedObj(map[string]any{
 				"path":        map[string]any{"type": "string", "description": "Remote directory path (relative to project/session cwd or absolute). Defaults to project/session cwd."},
 				"recursive":   map[string]any{"type": "boolean", "description": "List recursively."},
@@ -565,7 +565,7 @@ func (s *Server) toolDefinitions() []toolDef {
 		},
 		{
 			Name:        "remote_read",
-			Description: "Read a text file on the remote machine (PC_B) with line numbers and optional line range.",
+			Description: "Read a text file on the remote host with line numbers and optional line range.",
 			InputSchema: scopedObj(map[string]any{
 				"path":       map[string]any{"type": "string", "description": "Remote file path."},
 				"start_line": map[string]any{"type": "integer", "description": "1-based start line (inclusive)."},
@@ -575,7 +575,7 @@ func (s *Server) toolDefinitions() []toolDef {
 		},
 		{
 			Name:        "remote_write",
-			Description: "Create, overwrite, or append to a file on the remote machine (PC_B). Parent directories are created automatically and existing permissions are preserved.",
+			Description: "Create, overwrite, or append to a file on the remote host. Parent directories are created automatically and existing permissions are preserved.",
 			InputSchema: scopedObj(map[string]any{
 				"path":            map[string]any{"type": "string", "description": "Remote file path."},
 				"content":         map[string]any{"type": "string", "description": "Full text content to write."},
@@ -586,7 +586,7 @@ func (s *Server) toolDefinitions() []toolDef {
 		},
 		{
 			Name:        "remote_edit",
-			Description: "Perform exact text search-and-replace edits on a file on PC_B. Preserves CRLF/LF, UTF-8 BOM, and permissions. Supports transactional non-overlapping batch edits, dry_run preview, optimistic locking, and returns a unified diff.",
+			Description: "Perform exact text search-and-replace edits on a remote file. Preserves CRLF/LF, UTF-8 BOM, and permissions. Supports transactional non-overlapping batch edits, dry_run preview, optimistic locking, and returns a unified diff.",
 			InputSchema: scopedObj(map[string]any{
 				"path":            map[string]any{"type": "string", "description": "Remote file path."},
 				"old_text":        map[string]any{"type": "string", "description": "Exact existing text to replace (for a single edit)."},
@@ -610,17 +610,17 @@ func (s *Server) toolDefinitions() []toolDef {
 		},
 		{
 			Name:        "remote_glob",
-			Description: "Find files on the remote machine (PC_B) matching a glob pattern (supports ** recursive wildcards).",
+			Description: "Find files on the remote host matching a glob pattern (supports ** recursive wildcards).",
 			InputSchema: scopedObj(map[string]any{
 				"pattern":     map[string]any{"type": "string", "description": "Glob pattern such as '**/*.go' or 'src/*.ts'."},
-				"path":        map[string]any{"type": "string", "description": "Base directory on PC_B. Defaults to project/session cwd."},
+				"path":        map[string]any{"type": "string", "description": "Remote base directory. Defaults to project/session cwd."},
 				"show_hidden": map[string]any{"type": "boolean"},
 				"max_results": map[string]any{"type": "integer"},
 			}, "pattern"),
 		},
 		{
 			Name:        "remote_grep",
-			Description: "Search file contents on the remote machine (PC_B) using regular expressions or literal strings.",
+			Description: "Search file contents on the remote host using regular expressions or literal strings.",
 			InputSchema: scopedObj(map[string]any{
 				"pattern":       map[string]any{"type": "string", "description": "Regex or literal search pattern."},
 				"path":          map[string]any{"type": "string", "description": "Directory or file to search. Defaults to project/session cwd."},
@@ -640,14 +640,14 @@ func (s *Server) toolDefinitions() []toolDef {
 		},
 		{
 			Name:        "remote_mkdir",
-			Description: "Create a directory (including parent directories) on the remote machine (PC_B).",
+			Description: "Create a directory (including parent directories) on the remote host.",
 			InputSchema: scopedObj(map[string]any{
 				"path": map[string]any{"type": "string", "description": "Remote directory path."},
 			}, "path"),
 		},
 		{
 			Name:        "remote_rm",
-			Description: "Remove a file or directory on the remote machine (PC_B).",
+			Description: "Remove a file or directory on the remote host.",
 			InputSchema: scopedObj(map[string]any{
 				"path":      map[string]any{"type": "string", "description": "Remote path."},
 				"recursive": map[string]any{"type": "boolean", "description": "Recursively remove directories."},
@@ -655,7 +655,7 @@ func (s *Server) toolDefinitions() []toolDef {
 		},
 		{
 			Name:        "remote_mv",
-			Description: "Move or rename a file or directory on the remote machine (PC_B).",
+			Description: "Move or rename a file or directory on the remote host.",
 			InputSchema: scopedObj(map[string]any{
 				"src": map[string]any{"type": "string", "description": "Source remote path."},
 				"dst": map[string]any{"type": "string", "description": "Destination remote path."},
@@ -663,20 +663,20 @@ func (s *Server) toolDefinitions() []toolDef {
 		},
 		{
 			Name:        "remote_bash",
-			Description: "Run a Bash command on PC_B (uses bundled bash.exe with built-in rg/fd/jq/sed/awk/UTF-8 on Windows, or native /bin/bash on Linux/macOS).",
+			Description: "Run a Bash command on the remote host (uses bundled bash.exe with built-in rg/fd/jq/sed/awk/UTF-8 on Windows, or native /bin/bash on Linux/macOS).",
 			InputSchema: scopedObj(map[string]any{
-				"command":     map[string]any{"type": "string", "description": "Bash command line or script to run on PC_B."},
-				"cwd":         map[string]any{"type": "string", "description": "Working directory on PC_B."},
+				"command":     map[string]any{"type": "string", "description": "Bash command line or script to run remotely."},
+				"cwd":         map[string]any{"type": "string", "description": "Remote working directory."},
 				"timeout_sec": map[string]any{"type": "integer", "description": "Timeout in seconds (default 120)."},
 				"env":         map[string]any{"type": "object", "description": "Additional environment variables.", "additionalProperties": map[string]any{"type": "string"}},
 			}, "command"),
 		},
 		{
 			Name:        "remote_exec",
-			Description: "Execute a shell command on the remote machine (PC_B) for building, testing, running python/node/go/etc., and return stdout, stderr, exit_code, and duration.",
+			Description: "Execute a shell command on the remote host for building, testing, running python/node/go/etc., and return stdout, stderr, exit_code, and duration.",
 			InputSchema: scopedObj(map[string]any{
-				"command":     map[string]any{"type": "string", "description": "Shell command line to run on PC_B."},
-				"cwd":         map[string]any{"type": "string", "description": "Working directory on PC_B."},
+				"command":     map[string]any{"type": "string", "description": "Shell command line to run remotely."},
+				"cwd":         map[string]any{"type": "string", "description": "Remote working directory."},
 				"shell":       map[string]any{"type": "string", "description": "Optional shell override (bash, sh, pwsh, powershell, cmd)."},
 				"timeout_sec": map[string]any{"type": "integer", "description": "Timeout in seconds (default 120)."},
 				"env":         map[string]any{"type": "object", "description": "Additional environment variables.", "additionalProperties": map[string]any{"type": "string"}},
@@ -684,22 +684,22 @@ func (s *Server) toolDefinitions() []toolDef {
 		},
 		{
 			Name:        "remote_proc_start",
-			Description: "Start a long-running background process (e.g. dev server, watcher, build) on PC_B and return its process ID.",
+			Description: "Start a long-running background process (e.g. dev server, watcher, build) on the remote host and return its process ID.",
 			InputSchema: scopedObj(map[string]any{
 				"command": map[string]any{"type": "string", "description": "Command to launch in background."},
-				"cwd":     map[string]any{"type": "string", "description": "Working directory on PC_B."},
+				"cwd":     map[string]any{"type": "string", "description": "Remote working directory."},
 				"shell":   map[string]any{"type": "string", "description": "Optional shell override."},
 				"env":     map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
 			}, "command"),
 		},
 		{
 			Name:        "remote_proc_list",
-			Description: "List managed background processes on PC_B (scoped to the given session_id or project).",
+			Description: "List managed background processes on the remote host (scoped to the given session_id or project).",
 			InputSchema: scopedObj(map[string]any{}),
 		},
 		{
 			Name:        "remote_proc_status",
-			Description: "Check status and recent stdout/stderr logs of a managed background process on PC_B.",
+			Description: "Check status and recent stdout/stderr logs of a managed background process on the remote host.",
 			InputSchema: scopedObj(map[string]any{
 				"id":         map[string]any{"type": "string", "description": "Managed process ID (e.g. proc-1)."},
 				"tail_lines": map[string]any{"type": "integer", "description": "Return only the last N lines of logs."},
@@ -707,25 +707,25 @@ func (s *Server) toolDefinitions() []toolDef {
 		},
 		{
 			Name:        "remote_proc_kill",
-			Description: "Terminate a managed background process (and its child processes) on PC_B.",
+			Description: "Terminate a managed background process (and its child processes) on the remote host.",
 			InputSchema: scopedObj(map[string]any{
 				"id": map[string]any{"type": "string", "description": "Managed process ID."},
 			}, "id"),
 		},
 		{
 			Name:        "remote_upload",
-			Description: "Upload a file from the local machine (PC_A) to the remote machine (PC_B).",
+			Description: "Upload a file from the local machine to the remote host.",
 			InputSchema: scopedObj(map[string]any{
-				"local_path":  map[string]any{"type": "string", "description": "Source path on PC_A."},
-				"remote_path": map[string]any{"type": "string", "description": "Destination path on PC_B."},
+				"local_path":  map[string]any{"type": "string", "description": "Local source path."},
+				"remote_path": map[string]any{"type": "string", "description": "Remote destination path."},
 			}, "local_path", "remote_path"),
 		},
 		{
 			Name:        "remote_download",
-			Description: "Download a file from the remote machine (PC_B) to the local machine (PC_A).",
+			Description: "Download a file from the remote host to the local machine.",
 			InputSchema: scopedObj(map[string]any{
-				"remote_path": map[string]any{"type": "string", "description": "Source path on PC_B."},
-				"local_path":  map[string]any{"type": "string", "description": "Destination path on PC_A."},
+				"remote_path": map[string]any{"type": "string", "description": "Remote source path."},
+				"local_path":  map[string]any{"type": "string", "description": "Local destination path."},
 			}, "remote_path", "local_path"),
 		},
 	}

@@ -5,7 +5,7 @@ description: Operate a remote computer (running remkit-agent) from the local mac
 
 # remkit — Remote Machine Operating Skill
 
-Use this skill to work on a remote machine (**PC_B**) through **remkit** just as cleanly and safely as working locally.
+Use this skill to work on a remote machine through **remkit** just as cleanly and safely as working locally.
 
 ## 1. Choose Interface Automatically
 
@@ -19,7 +19,7 @@ Check which interface is available in your current environment:
 Follow this exact order on every remote task:
 
 1. **Discover projects & host**
-   - MCP: `remote_projects` (and `remote_sysinfo` if you need OS/toolchain details).
+   - MCP: `remote_projects` (and `remote_sysinfo` if you need OS/toolchain details; on Windows with multiple Visual Studio installs, check `vs_instances` and use `toolchains.msbuild_cpp` / `vcvars64` for C++ builds).
    - CLI: `remkit project list --json` (and `remkit info --json`).
    - Match the user's requested project name against the returned list. If ambiguous, ask briefly before modifying files.
 
@@ -39,7 +39,7 @@ Follow this exact order on every remote task:
    - In CLI mode, **never** hand-escape multiline code inside `--old`/`--new` flags — pipe JSON via `remkit -s <sid> edit <path> --edits-json -` or use `--old-file` / `--new-file`.
 
 5. **Build, test, and run commands via `bash`**
-   - Prefer **`remote_bash`** / **`remkit bash`**: PC_B runs bundled `bash.exe` (with built-in `rg`, `fd`, `jq`, `sed`, `awk`, UTF-8) on Windows and native `/bin/bash` on Linux/macOS. Standard POSIX Bash commands work identically across both OSes.
+   - Prefer **`remote_bash`** / **`remkit bash`**: the remote agent runs bundled `bash.exe` (with built-in `rg`, `fd`, `jq`, `sed`, `awk`, UTF-8) on Windows and native `/bin/bash` on Linux/macOS. Standard POSIX Bash commands work identically across both OSes.
    - For long-running dev servers or watchers, use `proc start` / `proc status` / `proc kill` (`remote_proc_*`) instead of blocking `bash`.
 
 6. **Transfer binary or large files directly**

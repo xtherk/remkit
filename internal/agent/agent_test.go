@@ -113,7 +113,7 @@ func TestFilesystemLifecycleAndSearch(t *testing.T) {
 	eRes, err := cli.Edit(ctx, protocol.EditParams{
 		Path:    "src/app.py",
 		OldText: "greet('world')",
-		NewText: "greet('PC_B')",
+		NewText: "greet('remote')",
 	})
 	if err != nil {
 		t.Fatalf("Edit: %v", err)
@@ -158,7 +158,7 @@ func TestFilesystemLifecycleAndSearch(t *testing.T) {
 
 	// Grep with context lines & include filter
 	grepRes, err := cli.Grep(ctx, protocol.GrepParams{
-		Pattern:      "PC_B",
+		Pattern:      "remote",
 		Include:      "*.py",
 		ContextLines: 1,
 	})
@@ -251,6 +251,18 @@ func TestExecAndBackgroundProcess(t *testing.T) {
 			}
 			if jqRes.ExitCode != 0 || strings.TrimSpace(jqRes.Stdout) != "remkit" {
 				t.Fatalf("unexpected bundled jq output: %+v", jqRes)
+			}
+		}
+		// On Windows, also verify explicit pwsh/cmd UTF-8 output (no GBK garbling).
+		if runtime.GOOS == "windows" {
+			if _, hasPwsh := info.Toolchains["pwsh"]; hasPwsh {
+				pwRes, err := cli.Exec(ctx, protocol.ExecParams{
+					Command: `Write-Output "PowerShell中文UTF-8正常"`,
+					Shell:   "pwsh",
+				})
+				if err != nil || pwRes.ExitCode != 0 || !strings.Contains(pwRes.Stdout, "PowerShell中文UTF-8正常") {
+					t.Fatalf("pwsh UTF-8 failed: %+v, err=%v", pwRes, err)
+				}
 			}
 		}
 	} else {

@@ -44,10 +44,10 @@ func TestMCPStdioLifecycle(t *testing.T) {
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"remote_projects","arguments":{}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"remote_session_create","arguments":{"project":"default","label":"mcp-test"}}}`,
-		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"remote_write","arguments":{"session_id":"sess-1","path":"hello.txt","content":"hello pc_b\nline two\n"}}}`,
-		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"remote_edit","arguments":{"session_id":"sess-1","path":"hello.txt","old_text":"pc_b","new_text":"remote_pc_b"}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"remote_write","arguments":{"session_id":"sess-1","path":"hello.txt","content":"hello remote\nline two\n"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"remote_edit","arguments":{"session_id":"sess-1","path":"hello.txt","old_text":"remote","new_text":"remote_host"}}}`,
 		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"remote_read","arguments":{"session_id":"sess-1","path":"hello.txt"}}}`,
-		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"remote_grep","arguments":{"session_id":"sess-1","pattern":"remote_pc_b"}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"remote_grep","arguments":{"session_id":"sess-1","pattern":"remote_host"}}}`,
 		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"remote_session_close","arguments":{"id":"sess-1"}}}`,
 	}, "\n") + "\n"
 
@@ -96,7 +96,7 @@ func TestMCPStdioLifecycle(t *testing.T) {
 	}
 
 	// Verify remote_read saw the edited text via sess-1
-	if !strings.Contains(lines[6], "hello remote_pc_b") {
+	if !strings.Contains(lines[6], "hello remote_host") {
 		t.Fatalf("expected edited content in remote_read response, got: %s", lines[6])
 	}
 

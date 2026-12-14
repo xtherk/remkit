@@ -46,7 +46,7 @@ remkit mcp --target dev-server --transport http --listen 127.0.0.1:9877
 
 1. **Discover environment & projects first**:
    - Call `remote_projects` to see every registered project (`name`, `path`, `sandbox`, `description`, `is_default`).
-   - Call `remote_sysinfo` if you need to check PC_B's OS, `default_shell`, `bash_bundled`, or available toolchains (`python`, `node`, `go`, `cargo`, `gcc`, `docker`, etc.).
+   - Call `remote_sysinfo` if you need to check the remote OS, `default_shell`, `bash_bundled`, or available toolchains (`python`, `node`, `go`, `cargo`, `gcc`, `msbuild`, `msbuild_cpp`, `vcvars64`, `docker`, etc.). On Windows hosts with multiple Visual Studio versions, check `vs_instances` (capabilities & `vc_toolsets`) and prefer `toolchains.msbuild_cpp` for C++ `.sln`/`.vcxproj` builds.
 2. **Choose scope (`session_id` vs `project`)**:
    - **Multi-step / build / background process tasks (Recommended)**: Call `remote_session_create(project="<name>", label="<task>")` once, then pass the returned `session_id` to every subsequent `remote_*` call. This isolates your `cwd`, `sandbox`, and background process table from other tasks.
    - **Quick single read/grep**: Pass `project: "<name>"` directly without creating a session.
@@ -55,8 +55,8 @@ remkit mcp --target dev-server --transport http --listen 127.0.0.1:9877
    - Call `remote_read` to inspect exact lines and obtain `sha256`.
    - Use `remote_edit` with exact `old_text` / `new_text` (or atomic batch `edits`) and optional `expected_sha256` / `dry_run: true`. Inspect the returned Unified `diff`.
 4. **Run commands with `remote_bash`**:
-   - Prefer `remote_bash` over `remote_exec` for uniform cross-platform behavior: on Windows PC_B it runs bundled `bash.exe` (with built-in `rg`, `fd`, `jq`, `sed`, `awk`, UTF-8); on Linux PC_B it runs native `/bin/bash`.
-   - Use `remote_exec(shell="pwsh"|"cmd")` only when you specifically need Windows PowerShell/CMD syntax.
+   - Prefer `remote_bash` over `remote_exec` for uniform cross-platform behavior: on Windows hosts it runs bundled `bash.exe` (with built-in `rg`, `fd`, `jq`, `sed`, `awk`, UTF-8); on Linux/macOS hosts it runs native `/bin/bash`.
+   - Use `remote_exec(shell="pwsh"|"cmd")` only when you specifically need Windows PowerShell/CMD syntax (both default to UTF-8, and `cmd` preserves double-quoted paths with spaces such as `call "<vcvars64>" && ...`).
 5. **Clean up**:
    - Call `remote_session_close(id="<session_id>")` when done to terminate any background processes spawned inside the session.
 
@@ -69,10 +69,10 @@ All **Scoped Tools** accept optional `project` (string) and `session_id` (string
 ### Discovery & Sessions
 | Tool | Purpose | Key Arguments |
 | :--- | :--- | :--- |
-| `remote_sysinfo` | Inspect PC_B OS, arch, shell, toolchains, projects | *(none)* |
-| `remote_projects` | List all projects registered on PC_B | *(none)* |
+| `remote_sysinfo` | Inspect remote OS, arch, shell, toolchains, projects | *(none)* |
+| `remote_projects` | List all projects registered on the remote agent | *(none)* |
 | `remote_session_create` | Create isolated session bound to a project | `project?`, `label?` |
-| `remote_session_list` | List active sessions on PC_B | *(none)* |
+| `remote_session_list` | List active sessions on the remote host | *(none)* |
 | `remote_session_close` | Close session and kill its background processes | `id` |
 
 ### Filesystem & Search *(Scoped)*
@@ -102,8 +102,8 @@ All **Scoped Tools** accept optional `project` (string) and `session_id` (string
 ### Binary / Large File Transfer *(Scoped)*
 | Tool | Purpose | Key Arguments |
 | :--- | :--- | :--- |
-| `remote_upload` | Stream local file (PC_A) -> remote path (PC_B) + SHA-256 | `local_path`, `remote_path` |
-| `remote_download` | Stream remote file (PC_B) -> local path (PC_A) + SHA-256 | `remote_path`, `local_path` |
+| `remote_upload` | Stream local file -> remote path + SHA-256 | `local_path`, `remote_path` |
+| `remote_download` | Stream remote file -> local path + SHA-256 | `remote_path`, `local_path` |
 
 ---
 

@@ -158,7 +158,7 @@ func main() {
 		settings.Token = gen
 		generatedToken = true
 
-		// Persist auto-generated token to agent.json so PC_A stays connected across PC_B restarts.
+		// Persist auto-generated token to agent.json so clients stay connected across agent restarts.
 		fileCfg.Token = gen
 		if err := agent.SaveFileConfig(resolvedCfgPath, fileCfg); err != nil {
 			log.Printf("warning: could not persist auto-generated token to %s: %v", resolvedCfgPath, err)
@@ -230,7 +230,7 @@ func main() {
 	if strings.HasPrefix(addr, "0.0.0.0:") || strings.HasPrefix(addr, "[::]:") {
 		port := strings.TrimPrefix(addr, "0.0.0.0:")
 		port = strings.TrimPrefix(port, "[::]:")
-		displayHost = fmt.Sprintf("%s://<PC_B_IP>:%s", scheme, port)
+		displayHost = fmt.Sprintf("%s://<REMOTE_HOST>:%s", scheme, port)
 	}
 
 	defShell, bashPath, bashBundled := ag.ShellInfo()
@@ -268,15 +268,21 @@ func main() {
 	if certFingerprint != "" {
 		fmt.Printf("  TLS SHA-256    : %s\n", certFingerprint)
 	}
+	if isLoopbackListen(addr) {
+		fmt.Println("------------------------------------------------------------")
+		fmt.Println("  [!] Notice: listening on loopback only (127.0.0.1 / ::1).")
+		fmt.Println("      Other machines cannot connect directly.")
+		fmt.Println("      For LAN/remote access, restart with: --listen 0.0.0.0:9876 --tls-self-signed")
+	}
 	fmt.Println("------------------------------------------------------------")
-	fmt.Println("  Connect from PC_A:")
+	fmt.Println("  Connect from client:")
 	fpFlag := ""
 	if certFingerprint != "" {
 		fpFlag = fmt.Sprintf(" --tls-fingerprint %s", certFingerprint)
 	}
 	targetAlias := settings.Name
 	if targetAlias == "" {
-		targetAlias = "pc-b"
+		targetAlias = "remote"
 	}
 	fmt.Printf("    remkit config set %s --host %s --token %s%s --default\n", targetAlias, displayHost, settings.Token, fpFlag)
 	fmt.Printf("    remkit info\n")
@@ -306,4 +312,16 @@ func main() {
 		defer cancel()
 		_ = srv.Shutdown(shutCtx)
 	}
+}
+
+func isLoopbackListen(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

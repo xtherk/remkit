@@ -11,7 +11,7 @@ import (
 	"remkit/internal/protocol"
 )
 
-// RunShell starts an interactive remote REPL on PC_A bound to a dedicated isolated Session on PC_B.
+// RunShell starts an interactive remote REPL bound to a dedicated isolated Session on the remote agent.
 // 'cd <dir>' updates the session's remote cwd via session.chdir; exiting closes the session
 // and terminates any background processes spawned inside it.
 func RunShell(ctx context.Context, c *client.Client, in io.Reader, out io.Writer, errOut io.Writer, shellOverride string, projectName string) error {
@@ -64,14 +64,14 @@ func RunShell(ctx context.Context, c *client.Client, in io.Reader, out io.Writer
 			fmt.Fprintln(out, "Built-in commands:")
 			fmt.Fprintln(out, "  cd <dir>            Change session remote working directory")
 			fmt.Fprintln(out, "  :pwd                Show current remote working directory")
-			fmt.Fprintln(out, "  :projects           List registered projects on PC_B")
+			fmt.Fprintln(out, "  :projects           List registered projects on the remote agent")
 			fmt.Fprintln(out, "  :info               Show remote host info and toolchains")
 			fmt.Fprintln(out, "  :ls [path]          List files in current or given remote directory")
 			fmt.Fprintln(out, "  :read <file>        Read remote file with line numbers")
 			fmt.Fprintln(out, "  :glob <pattern>     Find files matching glob pattern")
 			fmt.Fprintln(out, "  :grep <pattern>     Search file contents in current remote directory")
 			fmt.Fprintln(out, "  :exit               Close session and exit interactive shell")
-			fmt.Fprintln(out, "Any other input executes directly in PC_B's shell inside this session.")
+			fmt.Fprintln(out, "Any other input executes directly in the remote shell inside this session.")
 			continue
 
 		case line == ":pwd":

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 type shellRuntime struct {
@@ -114,6 +115,8 @@ func isWindowsSystem32Shim(p string) bool {
 		strings.Contains(low, `\windows\sysnative\bash.exe`)
 }
 
+const psUTF8Preamble = `try { chcp 65001 > $null 2>&1 } catch {}; try { [Console]::InputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}; $OutputEncoding = [System.Text.UTF8Encoding]::new($false); $global:LASTEXITCODE = 0; `
+
 func (rt shellRuntime) buildCommand(ctx context.Context, shellName, command string) (*exec.Cmd, string, error) {
 	sh := strings.TrimSpace(shellName)
 	if sh == "" {
@@ -127,11 +130,18 @@ func (rt shellRuntime) buildCommand(ctx context.Context, shellName, command stri
 		}
 		return exec.CommandContext(ctx, rt.bashPath, "-c", command), "bash", nil
 	case "pwsh", "pwsh.exe":
-		return exec.CommandContext(ctx, "pwsh", "-NoProfile", "-NonInteractive", "-Command", command), "pwsh", nil
+		return exec.CommandContext(ctx, "pwsh", "-NoProfile", "-NonInteractive", "-Command", psUTF8Preamble+command), "pwsh", nil
 	case "powershell", "powershell.exe":
-		return exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", command), "powershell", nil
+		return exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", psUTF8Preamble+command), "powershell", nil
 	case "cmd", "cmd.exe":
-		return exec.CommandContext(ctx, "cmd", "/C", command), "cmd", nil
+		// Use SysProcAttr.CmdLine directly so Go's syscall.EscapeArg does not turn
+		// double quotes into \" (which cmd.exe does not unescape). /D disables AutoRun
+		// and /S strips only the outermost wrapper quotes around the command string.
+		cmd := exec.CommandContext(ctx, "cmd.exe")
+		cmd.SysProcAttr = &syscall.SysProcAttr{
+			CmdLine: fmt.Sprintf(`cmd.exe /D /S /C "chcp 65001 >nul 2>&1 & %s"`, command),
+		}
+		return cmd, "cmd", nil
 	default:
 		return exec.CommandContext(ctx, sh, "-c", command), sh, nil
 	}

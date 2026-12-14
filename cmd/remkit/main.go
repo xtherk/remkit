@@ -66,7 +66,7 @@ func run(args []string) error {
 	fs.StringVar(&g.host, "host", "", "Remote agent URL (e.g. http://192.168.1.20:9876)")
 	fs.StringVar(&g.host, "H", "", "Remote agent URL (shorthand)")
 	fs.StringVar(&g.token, "token", "", "Bearer auth token")
-	fs.StringVar(&g.project, "project", "", "Remote project name registered on PC_B (or env REMKIT_PROJECT)")
+	fs.StringVar(&g.project, "project", "", "Remote project name registered on the agent (or env REMKIT_PROJECT)")
 	fs.StringVar(&g.project, "p", "", "Remote project name (shorthand)")
 	fs.StringVar(&g.sessionID, "session", "", "Remote isolated session ID (or env REMKIT_SESSION)")
 	fs.StringVar(&g.sessionID, "s", "", "Remote session ID (shorthand)")
@@ -90,6 +90,17 @@ func run(args []string) error {
 
 	cmd := rest[0]
 	subArgs := rest[1:]
+
+	if cmd == "help" && len(subArgs) > 0 {
+		if printSubcommandHelp(os.Stdout, subArgs[0]) {
+			return nil
+		}
+	}
+	if wantsSubcommandHelp(cmd, subArgs) {
+		if printSubcommandHelp(os.Stdout, cmd) {
+			return nil
+		}
+	}
 
 	switch cmd {
 	case "help", "-h", "--help":
@@ -241,7 +252,46 @@ func runInfo(ctx context.Context, c *client.Client, g globalOpts) error {
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			fmt.Printf("  %-10s %s\n", k, res.Toolchains[k])
+			fmt.Printf("  %-12s %s\n", k, res.Toolchains[k])
+		}
+	}
+	if len(res.VSInstances) > 0 {
+		fmt.Println("Visual Studio:")
+		for _, vs := range res.VSInstances {
+			ver := vs.Version
+			if vs.IsPrerelease {
+				if ver != "" {
+					ver += " prerelease"
+				} else {
+					ver = "prerelease"
+				}
+			}
+			var capTags []string
+			for _, capName := range vs.Capabilities {
+				if capName == "cpp" && len(vs.VCToolsets) > 0 {
+					capTags = append(capTags, "cpp: "+strings.Join(vs.VCToolsets, ","))
+				} else {
+					capTags = append(capTags, capName)
+				}
+			}
+			header := vs.Name
+			if ver != "" {
+				header += " (" + ver + ")"
+			}
+			if len(capTags) > 0 {
+				header += " [" + strings.Join(capTags, ", ") + "]"
+			}
+			fmt.Printf("  * %s\n", header)
+			fmt.Printf("      path     : %s\n", vs.InstallPath)
+			if vs.MSBuild != "" {
+				fmt.Printf("      msbuild  : %s\n", vs.MSBuild)
+			}
+			if vs.MSVCCL != "" {
+				fmt.Printf("      msvc_cl  : %s\n", vs.MSVCCL)
+			}
+			if vs.VCVars64 != "" {
+				fmt.Printf("      vcvars64 : %s\n", vs.VCVars64)
+			}
 		}
 	}
 	return nil
@@ -341,7 +391,7 @@ func runRead(ctx context.Context, c *client.Client, g globalOpts, args []string)
 func runWrite(ctx context.Context, c *client.Client, g globalOpts, args []string) error {
 	fs := flag.NewFlagSet("write", flag.ContinueOnError)
 	content := fs.String("content", "", "Text content to write (if omitted, reads --file or stdin)")
-	fromFile := fs.String("file", "", "Read text content from a local file on PC_A")
+	fromFile := fs.String("file", "", "Read text content from a local file")
 	hasContent := false
 	appendMode := fs.Bool("append", false, "Append instead of overwrite")
 	createOnly := fs.Bool("create-only", false, "Fail if the remote file already exists")
@@ -396,8 +446,8 @@ func runEdit(ctx context.Context, c *client.Client, g globalOpts, args []string)
 	fs := flag.NewFlagSet("edit", flag.ContinueOnError)
 	oldText := fs.String("old", "", "Exact text to replace")
 	newText := fs.String("new", "", "Replacement text")
-	oldFile := fs.String("old-file", "", "Read exact old_text from local file on PC_A")
-	newFile := fs.String("new-file", "", "Read exact new_text from local file on PC_A")
+	oldFile := fs.String("old-file", "", "Read exact old_text from a local file")
+	newFile := fs.String("new-file", "", "Read exact new_text from a local file")
 	editsJSON := fs.String("edits-json", "", "Path to JSON array of {old_text, new_text} edits (or '-' for stdin)")
 	replaceAll := fs.Bool("all", false, "Replace all occurrences")
 	dryRun := fs.Bool("dry-run", false, "Preview unified diff without writing changes")
@@ -1052,7 +1102,7 @@ func runProject(ctx context.Context, c *client.Client, g globalOpts, args []stri
 
 	case "add":
 		fs := flag.NewFlagSet("project add", flag.ContinueOnError)
-		path := fs.String("path", "", "Absolute project directory on PC_B")
+		path := fs.String("path", "", "Absolute project directory on the remote host")
 		desc := fs.String("description", "", "Project description")
 		sandbox := fs.Bool("sandbox", false, "Restrict operations inside project dir")
 		setDef := fs.Bool("default", false, "Set as default project")
@@ -1143,7 +1193,7 @@ func runSession(ctx context.Context, c *client.Client, g globalOpts, args []stri
 
 	case "create", "new":
 		fs := flag.NewFlagSet("session create", flag.ContinueOnError)
-		proj := fs.String("project", g.project, "Project name on PC_B")
+		proj := fs.String("project", g.project, "Project name on the remote host")
 		label := fs.String("label", "", "Optional label")
 		if err := parseInterspersed(fs, rest); err != nil {
 			return err
@@ -1200,7 +1250,7 @@ func runSession(ctx context.Context, c *client.Client, g globalOpts, args []stri
 func runShell(ctx context.Context, c *client.Client, g globalOpts, args []string) error {
 	fs := flag.NewFlagSet("shell", flag.ContinueOnError)
 	sh := fs.String("shell", "", "Remote shell override (bash, pwsh, cmd, sh)")
-	proj := fs.String("project", g.project, "Remote project name on PC_B")
+	proj := fs.String("project", g.project, "Remote project name")
 	if err := parseInterspersed(fs, args); err != nil {
 		return err
 	}
@@ -1209,7 +1259,7 @@ func runShell(ctx context.Context, c *client.Client, g globalOpts, args []string
 
 func runServe(ctx context.Context, c *client.Client, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	listen := fs.String("listen", "127.0.0.1:9878", "Local loopback listen address on PC_A")
+	listen := fs.String("listen", "127.0.0.1:9878", "Local loopback listen address")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -1289,7 +1339,7 @@ func runMCP(ctx context.Context, g globalOpts, args []string) error {
 }
 
 func printUsage() {
-	fmt.Fprintf(os.Stderr, `remkit v%s - Remote Agent Toolkit (operate PC_B from PC_A like local)
+	fmt.Fprintf(os.Stderr, `remkit v%s - Cross-platform Remote Development & AI Agent Toolkit
 
 Usage:
   remkit [global flags] <command> [command flags] [args]
@@ -1298,7 +1348,7 @@ Global Flags:
   -t, --target NAME          Named target from ~/.remkit/config.json (or REMKIT_TARGET)
   -H, --host URL             Remote agent URL (or env REMKIT_HOST)
       --token TOKEN          Bearer token (or env REMKIT_TOKEN)
-  -p, --project NAME         Remote project registered on PC_B (or env REMKIT_PROJECT)
+  -p, --project NAME         Remote project registered on the agent (or env REMKIT_PROJECT)
   -s, --session ID           Remote isolated session ID (or env REMKIT_SESSION)
       --tls-fingerprint HEX  Pin remote self-signed TLS cert SHA-256
       --insecure             Skip TLS verification
@@ -1306,30 +1356,30 @@ Global Flags:
 
 Commands:
   config set|list|use|rm     Manage saved remote targets
-  project list|add|rm|default Manage projects registered on PC_B
-  session create|list|chdir|close Manage isolated remote sessions on PC_B
-  ping                       Check connectivity and latency to PC_B
-  info                       Inspect PC_B OS, shell, workspace, and toolchains
-  ls [path]                  List files/directories on PC_B
-  read <path>                Read file with line numbers on PC_B
-  write <path>               Write/create/append a file on PC_B
-  edit <path>                Exact search-and-replace edit on PC_B
-  glob <pattern> [path]      Find files matching glob (supports **) on PC_B
-  grep <pattern> [path]      Search file contents (regex/literal) on PC_B
-  stat <path>                Stat file/directory on PC_B
-  mkdir <path>               Create directory on PC_B
-  rm [-r] <path>             Remove file/directory on PC_B
-  mv <src> <dst>             Move/rename on PC_B
-  bash <command>             Run Bash command on PC_B (bundled bash.exe on Windows, /bin/bash on Linux)
-  exec <command>             Run shell command on PC_B (default shell or --shell override)
-  push <local> <remote>      Upload file from PC_A to PC_B
-  pull <remote> <local>      Download file from PC_B to PC_A
-  proc start|list|status|kill Manage long-running background processes on PC_B
+  project list|add|rm|default Manage projects registered on the remote agent
+  session create|list|chdir|close Manage isolated remote sessions
+  ping                       Check connectivity and latency to the remote host
+  info                       Inspect remote OS, shell, projects, and toolchains
+  ls [path]                  List remote files/directories
+  read <path>                Read a remote file with line numbers
+  write <path>               Write/create/append a remote file
+  edit <path>                Exact search-and-replace edit on a remote file
+  glob <pattern> [path]      Find remote files matching glob (supports **)
+  grep <pattern> [path]      Search remote file contents (regex/literal)
+  stat <path>                Stat a remote file/directory
+  mkdir <path>               Create a remote directory
+  rm [-r] <path>             Remove a remote file/directory
+  mv <src> <dst>             Move/rename on the remote host
+  bash <command>             Run Bash on the remote host (bundled bash.exe on Windows, /bin/bash on Linux)
+  exec <command>             Run shell command on the remote host (default shell or --shell override)
+  upload <local> <remote>    Upload a local file to the remote host (alias: push)
+  download <remote> <local>  Download a remote file to the local host (alias: pull)
+  proc start|list|status|kill Manage long-running background processes on the remote host
 
-Local Modes (PC_A):
-  shell                      Interactive remote REPL shell with remote cd & built-ins
-  serve                      Local loopback HTTP gateway (RPC + HTTP MCP) on PC_A
-  mcp [--transport stdio|http] Run MCP server exposing PC_B tools to AI assistants
+Local Modes:
+  shell                      Interactive remote REPL shell with isolated session & built-ins
+  serve                      Local loopback HTTP gateway (RPC + HTTP MCP)
+  mcp [--transport stdio|http] Run MCP server exposing remote tools to AI assistants
   version                    Show version
 `, protocol.Version)
 }

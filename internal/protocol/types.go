@@ -6,14 +6,14 @@ import (
 )
 
 const (
-	Version        = "1.0.0"
+	Version        = "1.0.1"
 	RPCEndpoint    = "/api/v1/rpc"
 	TransferPath   = "/api/v1/transfer"
 	HealthEndpoint = "/healthz"
 	AdminPrefix    = "/api/v1/admin"
 )
 
-// RPCRequest represents a JSON-RPC 2.0 request between PC_A (local) and PC_B (agent).
+// RPCRequest represents a JSON-RPC 2.0 request between client and remote agent.
 type RPCRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      any             `json:"id,omitempty"`
@@ -139,6 +139,19 @@ type PingResult struct {
 	Time    time.Time `json:"time"`
 }
 
+// VSInstance describes a discovered Visual Studio or Build Tools installation on Windows.
+type VSInstance struct {
+	Name         string   `json:"name"`
+	Version      string   `json:"version,omitempty"`
+	InstallPath  string   `json:"install_path"`
+	IsPrerelease bool     `json:"is_prerelease,omitempty"`
+	MSBuild      string   `json:"msbuild,omitempty"`
+	MSVCCL       string   `json:"msvc_cl,omitempty"`
+	VCVars64     string   `json:"vcvars64,omitempty"`
+	VCToolsets   []string `json:"vc_toolsets,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+}
+
 type SysInfoResult struct {
 	Name           string            `json:"name,omitempty"`
 	Description    string            `json:"description,omitempty"`
@@ -156,6 +169,7 @@ type SysInfoResult struct {
 	BashBundled    bool              `json:"bash_bundled,omitempty"`
 	Version        string            `json:"version"`
 	Toolchains     map[string]string `json:"toolchains"`
+	VSInstances    []VSInstance      `json:"vs_instances,omitempty"`
 }
 
 // ---- fs.* ----

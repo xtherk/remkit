@@ -1,5 +1,5 @@
-// Package remkit provides a reusable Go SDK for controlling a remote PC_B remkit-agent
-// from PC_A (CLI tools, custom automation, MCP servers, IDE plugins, etc.).
+// Package remkit provides a reusable Go SDK for controlling a remote remkit-agent
+// from local clients (CLI tools, custom automation, MCP servers, IDE plugins, etc.).
 package remkit
 
 import (
@@ -43,7 +43,7 @@ type (
 	TransferResult  = protocol.TransferResult
 )
 
-// NewClient connects to a remote remkit-agent on PC_B.
+// NewClient connects to a remote remkit-agent.
 func NewClient(opts ClientOptions) (*Client, error) {
 	return client.New(opts)
 }

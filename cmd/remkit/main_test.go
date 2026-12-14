@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"flag"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -21,5 +23,25 @@ func TestParseInterspersed(t *testing.T) {
 	}
 	if !reflect.DeepEqual(fs.Args(), []string{"src/demo.py"}) {
 		t.Fatalf("unexpected positional args: %v", fs.Args())
+	}
+}
+
+func TestSubcommandHelpDetectionAndOutput(t *testing.T) {
+	for _, cmd := range []string{"config", "project", "session", "proc", "edit", "write", "read", "bash", "exec", "mcp", "shell", "serve"} {
+		if !wantsSubcommandHelp(cmd, []string{"--help"}) {
+			t.Errorf("expected wantsSubcommandHelp(%q, --help) = true", cmd)
+		}
+		var buf bytes.Buffer
+		if !printSubcommandHelp(&buf, cmd) || !strings.Contains(buf.String(), "Usage:") {
+			t.Errorf("expected Usage help text for %q, got: %q", cmd, buf.String())
+		}
+	}
+
+	// Remote command arguments containing --help must NOT be intercepted as remkit help.
+	if wantsSubcommandHelp("bash", []string{"ls", "--help"}) {
+		t.Errorf("did not expect wantsSubcommandHelp(bash, ['ls', '--help']) to intercept remote command flag")
+	}
+	if wantsSubcommandHelp("exec", []string{"git", "status", "--help"}) {
+		t.Errorf("did not expect wantsSubcommandHelp(exec, ['git', 'status', '--help']) to intercept remote command flag")
 	}
 }

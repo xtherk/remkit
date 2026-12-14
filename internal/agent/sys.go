@@ -31,6 +31,7 @@ func (a *Agent) SysInfo() *protocol.SysInfoResult {
 			toolchains[tool] = path
 		}
 	}
+	vsInstances := detectExtraToolchains(toolchains)
 	if a.shell.bashPath != "" {
 		toolchains["bash"] = a.shell.bashPath
 	}
@@ -65,5 +66,6 @@ func (a *Agent) SysInfo() *protocol.SysInfoResult {
 		BashBundled:    a.shell.bashBundled,
 		Version:        protocol.Version,
 		Toolchains:     toolchains,
+		VSInstances:    vsInstances,
 	}
 }

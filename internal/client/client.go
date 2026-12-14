@@ -20,7 +20,7 @@ import (
 	"remkit/internal/security"
 )
 
-// Options configures a Client connecting from PC_A to a remote PC_B agent.
+// Options configures a Client connecting to a remote remkit-agent.
 type Options struct {
 	Host           string
 	Token          string
@@ -64,7 +64,7 @@ func New(opts Options) (*Client, error) {
 	}, nil
 }
 
-// Call executes a typed JSON-RPC 2.0 call against PC_B.
+// Call executes a typed JSON-RPC 2.0 call against the remote agent.
 func (c *Client) Call(ctx context.Context, method string, params any, out any) error {
 	var rawParams json.RawMessage
 	if params != nil {
@@ -306,7 +306,7 @@ func (c *Client) ProcKill(ctx context.Context, p protocol.ProcKillParams) (*prot
 	return &res, err
 }
 
-// UploadFile streams a local file on PC_A to a remote path on PC_B.
+// UploadFile streams a local file to a remote path on the agent host.
 func (c *Client) UploadFile(ctx context.Context, localPath, remotePath string) (*protocol.TransferResult, error) {
 	return c.UploadFileScoped(ctx, localPath, remotePath, protocol.ScopeParams{})
 }
@@ -358,12 +358,12 @@ func (c *Client) UploadFileScoped(ctx context.Context, localPath, remotePath str
 	return &res, nil
 }
 
-// DownloadFile streams a remote file on PC_B to a local path on PC_A.
+// DownloadFile streams a remote file from the agent host to a local path.
 func (c *Client) DownloadFile(ctx context.Context, remotePath, localPath string) (*protocol.TransferResult, error) {
 	return c.DownloadFileScoped(ctx, remotePath, localPath, protocol.ScopeParams{})
 }
 
-// DownloadFileScoped streams a remote file within a specific session or project to a local path on PC_A.
+// DownloadFileScoped streams a remote file within a specific session or project to a local path.
 func (c *Client) DownloadFileScoped(ctx context.Context, remotePath, localPath string, scope protocol.ScopeParams) (*protocol.TransferResult, error) {
 	q := url.Values{}
 	q.Set("path", remotePath)
