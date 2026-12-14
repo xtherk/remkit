@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version           = "1.2.0"
+	Version           = "1.3.0"
 	RPCEndpoint       = "/api/v1/rpc"
 	TransferPath      = "/api/v1/transfer"
 	ScreenCapturePath = "/api/v1/screen/capture"
