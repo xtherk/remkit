@@ -256,6 +256,8 @@ Runs a command in the remote default shell or an explicit shell (bash, sh, pwsh,
   remkit shell [--project NAME] [--shell SH]
 
 Start an interactive remote REPL bound to a dedicated isolated session.
+Supports Tab autocompletion, Ctrl+L clear screen, command history, and built-ins
+(:ls, :read, :glob, :grep, :download/:pull, :upload/:push, :screen, :screenshot/:shot, :proc, :clear).
 `)
 		return true
 

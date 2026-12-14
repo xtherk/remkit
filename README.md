@@ -141,7 +141,9 @@ remkit screenshot --window 0x1A0F2 --remote-out shots/win.png
 
 ```bash
 remkit shell --project backend
-# 自动创建隔离 Session，支持 cd 切换目录、直接执行远端命令及 :ls / :read / :grep / :glob，退出自动清理 Session
+# 自动创建隔离 Session，支持 Tab 补全（内置命令 + 本地/远端路径）、Ctrl+L 清屏、上下键历史、
+# cd 切换目录、直接执行远端命令，以及 :ls / :read / :grep / :glob / :download / :upload /
+# :screen / :screenshot / :proc / :clear 等内置命令，退出自动清理 Session
 ```
 
 #### 4. 形态 C：本地 HTTP 网关
