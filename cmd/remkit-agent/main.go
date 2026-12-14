@@ -33,6 +33,9 @@ func main() {
 		webUI         = flag.Bool("web", true, "Enable embedded Web management console at /")
 		screenEnabled = flag.Bool("screen", true, "Enable screen and window capture commands (or REMKIT_SCREEN=false)")
 		noScreen      = flag.Bool("no-screen", false, "Disable screen and window capture commands (shorthand for --screen=false)")
+		cuaEnabled    = flag.Bool("cua", true, "Enable open-computer-use (ocu) desktop automation when binary is present (or REMKIT_CUA=false)")
+		noCUA         = flag.Bool("no-cua", false, "Disable open-computer-use (ocu) integration (shorthand for --cua=false)")
+		cuaBin        = flag.String("cua-bin", "", "Path to open-computer-use / ocu executable (or REMKIT_CUA_BIN)")
 		tlsSelfSigned = flag.Bool("tls-self-signed", false, "Enable HTTPS with an auto-generated self-signed TLS certificate")
 		tlsHosts      = flag.String("tls-hosts", "", "Comma-separated extra IPs or hostnames for self-signed TLS certificate")
 		tlsCert       = flag.String("tls-cert", "", "Path to TLS certificate PEM file")
@@ -93,6 +96,8 @@ func main() {
 			BashExe:       strings.TrimSpace(*bashExe),
 			WebUI:         agent.BoolPtr(*webUI),
 			Screen:        agent.BoolPtr(*screenEnabled && !*noScreen),
+			CUA:           agent.BoolPtr(*cuaEnabled && !*noCUA),
+			CUABin:        strings.TrimSpace(*cuaBin),
 			TLSSelfSigned: agent.BoolPtr(*tlsSelfSigned),
 		}
 		if err := agent.SaveFileConfig(resolvedCfgPath, starter); err != nil {
@@ -142,6 +147,15 @@ func main() {
 	if visited["no-screen"] && *noScreen {
 		overrides.Screen = agent.BoolPtr(false)
 	}
+	if visited["cua"] {
+		overrides.CUA = cuaEnabled
+	}
+	if visited["no-cua"] && *noCUA {
+		overrides.CUA = agent.BoolPtr(false)
+	}
+	if visited["cua-bin"] {
+		overrides.CUABin = cuaBin
+	}
 	if visited["tls-self-signed"] {
 		overrides.TLSSelfSigned = tlsSelfSigned
 	}
@@ -189,6 +203,8 @@ func main() {
 		ConfigPath:     resolvedCfgPath,
 		WebUI:          settings.WebUI,
 		Screen:         agent.BoolPtr(settings.Screen),
+		CUA:            agent.BoolPtr(settings.CUA),
+		CUABin:         settings.CUABin,
 	})
 	if err != nil {
 		log.Fatalf("initialize agent: %v", err)
@@ -261,6 +277,23 @@ func main() {
 			fmt.Printf("  Screen Capture : enabled (%s)\n", sc.Backend)
 		} else {
 			fmt.Printf("  Screen Capture : unavailable (%s)\n", sc.Reason)
+		}
+	}
+	if cc := ag.CUACapability(false); cc != nil {
+		if !cc.Enabled {
+			fmt.Printf("  Computer Use   : disabled\n")
+		} else if cc.Available {
+			tag := ""
+			if cc.Bundled {
+				tag = " (bundled)"
+			}
+			ver := ""
+			if cc.Version != "" {
+				ver = " " + cc.Version
+			}
+			fmt.Printf("  Computer Use   : enabled (%s%s -> %s%s)\n", cc.Provider, ver, cc.Binary, tag)
+		} else {
+			fmt.Printf("  Computer Use   : unavailable (%s)\n", cc.Reason)
 		}
 	}
 	if settings.WebUI {

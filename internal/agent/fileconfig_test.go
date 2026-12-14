@@ -88,6 +88,29 @@ func TestAgentFileConfigAndPrecedence(t *testing.T) {
 	if !mergedReEnabled.Screen {
 		t.Errorf("Screen = false, want true (from explicit CLI override)")
 	}
+
+	// Verify CUA defaults, env vars, and CLI overrides
+	if !merged.CUA {
+		t.Errorf("CUA = false, want true (default)")
+	}
+	envMap["REMKIT_CUA"] = "false"
+	envMap["REMKIT_CUA_BIN"] = "/env/ocu"
+	mergedCUAEnv := agent.MergeRuntimeSettings(loaded, getenv, agent.CLIOverrides{})
+	if mergedCUAEnv.CUA {
+		t.Errorf("CUA = true, want false (from REMKIT_CUA=false)")
+	}
+	if mergedCUAEnv.CUABin != "/env/ocu" {
+		t.Errorf("CUABin = %q, want /env/ocu (from REMKIT_CUA_BIN)", mergedCUAEnv.CUABin)
+	}
+	cliCUATrue := true
+	cliCUABin := "/cli/open-computer-use"
+	mergedCUACLI := agent.MergeRuntimeSettings(loaded, getenv, agent.CLIOverrides{
+		CUA:    &cliCUATrue,
+		CUABin: &cliCUABin,
+	})
+	if !mergedCUACLI.CUA || mergedCUACLI.CUABin != "/cli/open-computer-use" {
+		t.Errorf("unexpected CLI CUA overrides: CUA=%v CUABin=%q", mergedCUACLI.CUA, mergedCUACLI.CUABin)
+	}
 }
 
 func TestProjectNonSandboxAllowsExternalAbsolutePath(t *testing.T) {

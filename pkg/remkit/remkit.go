@@ -51,6 +51,14 @@ type (
 	ScreenCaptureParams  = protocol.ScreenCaptureParams
 	ScreenCaptureMeta    = protocol.ScreenCaptureMeta
 	ScreenCaptureResult  = protocol.ScreenCaptureResult
+	CUACapability        = protocol.CUACapability
+	CUAStatusParams      = protocol.CUAStatusParams
+	CUATool              = protocol.CUATool
+	CUAToolsResult       = protocol.CUAToolsResult
+	CUACallParams        = protocol.CUACallParams
+	CUAContent           = protocol.CUAContent
+	CUACallResult        = protocol.CUACallResult
+	CUADoctorResult      = protocol.CUADoctorResult
 )
 
 // NewClient connects to a remote remkit-agent.

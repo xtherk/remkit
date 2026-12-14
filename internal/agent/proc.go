@@ -290,4 +290,7 @@ func (a *Agent) ShutdownAll() {
 	for _, pm := range managers {
 		pm.shutdownAll()
 	}
+	if a.cua != nil {
+		a.cua.Close()
+	}
 }

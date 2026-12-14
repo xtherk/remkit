@@ -38,10 +38,12 @@ const (
 	argModeScreen
 	argModeScreenshot
 	argModeProc
+	argModeCUA
 )
 
 var shellBuiltins = []builtinSpec{
 	{name: ":clear", appendSpace: false, argMode: argModeNone},
+	{name: ":cua", appendSpace: true, argMode: argModeCUA},
 	{name: ":download", appendSpace: true, argMode: argModeDownload},
 	{name: ":exit", appendSpace: false, argMode: argModeNone},
 	{name: ":glob", appendSpace: true, argMode: argModeNone},
@@ -49,6 +51,7 @@ var shellBuiltins = []builtinSpec{
 	{name: ":help", appendSpace: false, argMode: argModeNone},
 	{name: ":info", appendSpace: false, argMode: argModeNone},
 	{name: ":ls", appendSpace: false, argMode: argModePaths},
+	{name: ":ocu", appendSpace: true, argMode: argModeCUA},
 	{name: ":proc", appendSpace: true, argMode: argModeProc},
 	{name: ":projects", appendSpace: false, argMode: argModeNone},
 	{name: ":pull", appendSpace: true, argMode: argModeDownload},
@@ -178,6 +181,20 @@ func (sc *shellCompleter) Do(line []rune, pos int) ([][]rune, int) {
 				return sc.completePath(ctxTok.token, ctxTok.quote, true)
 			}
 			return sc.completePath(ctxTok.token, ctxTok.quote, false)
+		}
+		return nil, 0
+	case argModeCUA:
+		if len(ctxTok.tokens) <= 1 {
+			return completeWords(ctxTok.token, []string{"call", "doctor", "status", "tools"}, true)
+		}
+		if ctxTok.tokens[1] == "call" || ctxTok.tokens[1] == "run" {
+			prev := ctxTok.tokens[len(ctxTok.tokens)-1]
+			if prev == "--save-image" {
+				return sc.completeLocalPath(ctxTok.token, ctxTok.quote, false)
+			}
+			if strings.HasPrefix(ctxTok.token, "-") {
+				return completeWords(ctxTok.token, []string{"--args", "--save-image", "--timeout"}, false)
+			}
 		}
 		return nil, 0
 	default:

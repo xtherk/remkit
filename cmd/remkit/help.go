@@ -96,6 +96,34 @@ Subcommands:
 `)
 		return true
 
+	case "cua", "ocu":
+		fmt.Fprint(w, `Usage:
+  remkit cua <subcommand> [flags] [args]
+  (alias: remkit ocu)
+
+Controls the remote desktop via iFurySt/open-computer-use (ocu) when installed on the agent host.
+If the open-computer-use/ocu binary is absent on the agent host, CUA is reported as unavailable.
+
+Subcommands:
+  status [--refresh]     Show whether open-computer-use is enabled/available on the remote host
+  doctor                 Run 'open-computer-use doctor' on the remote host to check permissions/runtime
+  tools | ls             List MCP tools exposed by the remote open-computer-use binary
+  call [flags] <tool> [json-args]
+                         Invoke an open-computer-use tool on the remote host
+    --args JSON          JSON object of arguments (alternative to positional JSON string)
+    --args-file PATH     Read JSON arguments from a local file
+    --timeout SEC        Timeout in seconds (default 60)
+    --save-image PATH    Save returned image block(s) (e.g. from get_app_state) locally
+
+Examples:
+  remkit cua status
+  remkit cua tools
+  remkit cua call list_apps
+  remkit cua call get_app_state '{"app":"Notepad","include_screenshot":true}' --save-image ./notepad.png
+  remkit cua call click '{"app":"Notepad","x":120,"y":80}'
+`)
+		return true
+
 	case "screenshot", "shot":
 		fmt.Fprint(w, `Usage:
   remkit screenshot [flags] [local-output-path]
@@ -257,7 +285,7 @@ Runs a command in the remote default shell or an explicit shell (bash, sh, pwsh,
 
 Start an interactive remote REPL bound to a dedicated isolated session.
 Supports Tab autocompletion, Ctrl+L clear screen, command history, and built-ins
-(:ls, :read, :glob, :grep, :download/:pull, :upload/:push, :screen, :screenshot/:shot, :proc, :clear).
+(:ls, :read, :glob, :grep, :download/:pull, :upload/:push, :screen, :screenshot/:shot, :cua/:ocu, :proc, :clear).
 `)
 		return true
 

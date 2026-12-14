@@ -1,6 +1,6 @@
 ---
 name: remkit
-description: Operate a remote computer (running remkit-agent) from the local machine using remkit MCP tools (`remkit mcp`) or the `remkit` CLI. Activate whenever the user asks to inspect directories, read/write/edit code, search with grep/glob, build/compile/test, run Python/Node/Go/shell commands, manage background services, transfer files, or capture remote screenshots/windows on a remote machine or named remote project managed by remkit.
+description: Operate a remote computer (running remkit-agent) from the local machine using remkit MCP tools (`remkit mcp`) or the `remkit` CLI. Activate whenever the user asks to inspect directories, read/write/edit code, search with grep/glob, build/compile/test, run Python/Node/Go/shell commands, manage background services, transfer files, capture remote screenshots/windows, or automate remote desktop GUI applications (Computer Use via open-computer-use) on a remote machine or named remote project managed by remkit.
 ---
 
 # remkit — Remote Machine Operating Skill
@@ -11,8 +11,8 @@ Use this skill to work on a remote machine through **remkit** just as cleanly an
 
 Check which interface is available in your current environment:
 
-- **MCP mode (preferred when `remote_*` tools are present)**: Use `remote_projects`, `remote_session_create`, `remote_read`, `remote_edit`, `remote_bash`, `remote_screenshot`, etc. See [references/mcp.md](references/mcp.md) for the full 26-tool catalog.
-- **CLI mode (when MCP tools are absent, using local shell)**: Invoke `remkit` commands with `--json` for structured results. See [references/cli.md](references/cli.md) for exact flags and multiline edit idioms.
+- **MCP mode (preferred when `remote_*` tools are present)**: Use `remote_projects`, `remote_session_create`, `remote_read`, `remote_edit`, `remote_bash`, `remote_screenshot`, and (when available) `remote_cua_*`. See [references/mcp.md](references/mcp.md) for the tool catalog and [references/cua.md](references/cua.md) for remote desktop automation.
+- **CLI mode (when MCP tools are absent, using local shell)**: Invoke `remkit` commands with `--json` for structured results. See [references/cli.md](references/cli.md) for exact flags and multiline edit idioms, and [references/cua.md](references/cua.md) for `remkit cua`.
 
 ## 2. Standard Operating Loop
 
@@ -50,7 +50,11 @@ Follow this exact order on every remote task:
    - MCP: Call `remote_screen_windows(process="<app>")` or `remote_screen_displays`, then `remote_screenshot(process="<app>")` (returns metadata + MCP `image` block; defaults `max_width: 1920`, supports `format: "jpeg"` / `window_id` / `pid` / `title` / `active` / `all_displays` / `region`).
    - CLI: `remkit screen windows --process <app> --json` and `remkit screenshot --process <app> -o ./shot.png` (or `--remote-out`).
 
-8. **Clean up when finished**
+8. **Automate remote desktop GUI apps (optional Computer Use via `open-computer-use`)**
+   - Only available when the remote host has `open-computer-use` (`ocu`) installed and enabled (`remote_sysinfo.cua.available == true` / `remote_cua_*` tools present, or `remkit cua status --json`).
+   - Always call `remote_cua_get_app_state` before interacting each turn, prefer `element_index` over pixel coordinates, use `remote_cua_set_value` for verified form entry, and pass `include_screenshot: false` when the Accessibility tree alone suffices. See [references/cua.md](references/cua.md) for the full workflow and OS caveats.
+
+9. **Clean up when finished**
    - Close your session (`remote_session_close` / `remkit session close <id>`) so any background processes started during the task are terminated cleanly.
 
 ## 3. Hard Guardrails

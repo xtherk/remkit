@@ -310,4 +310,93 @@ func TestShellCompleterLocalAndRemoteMixed(t *testing.T) {
 	if length != 4 || len(cands) != 1 || string(cands[0]) != "tive" {
 		t.Fatalf(":shot flag expected [\"tive\"], got %#v len %d", toStrings(cands), length)
 	}
+
+	// :cua subcommand completion
+	cands, length = sc.Do([]rune(":cua to"), 7)
+	if length != 2 || len(cands) != 1 || string(cands[0]) != "ols " {
+		t.Fatalf(":cua subcommand expected [\"ols \"], got %#v len %d", toStrings(cands), length)
+	}
+}
+
+func TestShellCUACommands(t *testing.T) {
+	localDir := t.TempDir()
+	fakePNG := []byte("\x89PNG\r\n\x1a\ncua-png")
+	fakePNGB64 := base64.StdEncoding.EncodeToString(fakePNG)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc(protocol.RPCEndpoint, func(w http.ResponseWriter, r *http.Request) {
+		var req protocol.RPCRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		writeOK := func(v any) {
+			raw, _ := json.Marshal(v)
+			_ = json.NewEncoder(w).Encode(protocol.RPCResponse{JSONRPC: "2.0", ID: req.ID, Result: raw})
+		}
+		switch req.Method {
+		case "session.create":
+			writeOK(protocol.SessionInfo{ID: "sess-cua", Project: "demo", Path: "/demo", Cwd: "/demo"})
+		case "session.close":
+			writeOK(protocol.SessionCloseResult{ID: "sess-cua", Closed: true})
+		case "sys.info":
+			writeOK(protocol.SysInfoResult{
+				Hostname: "mock-host",
+				OS:       "linux",
+				Arch:     "amd64",
+				CUA:      &protocol.CUACapability{Enabled: true, Available: true, Provider: "open-computer-use", Binary: "/usr/bin/ocu"},
+			})
+		case "cua.status":
+			writeOK(protocol.CUACapability{Enabled: true, Available: true, Provider: "open-computer-use", Binary: "/usr/bin/ocu", Version: "0.9.0"})
+		case "cua.tools":
+			writeOK(protocol.CUAToolsResult{
+				Capability: protocol.CUACapability{Enabled: true, Available: true, Provider: "open-computer-use", Binary: "/usr/bin/ocu"},
+				Tools: []protocol.CUATool{
+					{Name: "list_apps", Description: "List running apps"},
+					{Name: "get_app_state", Description: "Get app state and screenshot"},
+				},
+			})
+		case "cua.call":
+			var p protocol.CUACallParams
+			_ = json.Unmarshal(req.Params, &p)
+			writeOK(protocol.CUACallResult{
+				Tool: p.Tool,
+				Content: []protocol.CUAContent{
+					{Type: "text", Text: `{"ok":true,"tool":"` + p.Tool + `"}`},
+					{Type: "image", Data: fakePNGB64, MimeType: "image/png"},
+				},
+			})
+		}
+	})
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	cli, err := client.New(client.Options{Host: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	imgOut := filepath.Join(localDir, "cua_state.png")
+	script := strings.Join([]string{
+		":cua status",
+		":cua tools",
+		fmt.Sprintf(`:ocu call get_app_state '{"app":"Notepad"}' --save-image "%s"`, imgOut),
+		":exit",
+	}, "\n") + "\n"
+
+	var stdout, stderr bytes.Buffer
+	if err := RunShell(context.Background(), cli, strings.NewReader(script), &stdout, &stderr, "", ""); err != nil {
+		t.Fatalf("RunShell: %v (stderr=%s)", err, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("unexpected stderr:\n%s", stderr.String())
+	}
+	saved, err := os.ReadFile(imgOut)
+	if err != nil || !bytes.Equal(saved, fakePNG) {
+		t.Fatalf("saved CUA image mismatch: err=%v len=%d", err, len(saved))
+	}
+	outStr := stdout.String()
+	for _, want := range []string{"open-computer-use", "list_apps", "get_app_state", `"ok":true`, "saved image ->"} {
+		if !strings.Contains(outStr, want) {
+			t.Fatalf("expected stdout to contain %q, got:\n%s", want, outStr)
+		}
+	}
 }

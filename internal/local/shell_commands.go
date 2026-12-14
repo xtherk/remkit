@@ -2,6 +2,8 @@ package local
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -550,5 +552,155 @@ func runShellProc(ctx context.Context, c *client.Client, scope protocol.ScopePar
 
 	default:
 		return fmt.Errorf("unknown :proc subcommand %q (expected start|list|status|kill)", sub)
+	}
+}
+
+func runShellCUA(ctx context.Context, c *client.Client, args []string, out, errOut io.Writer) error {
+	if len(args) == 0 {
+		args = []string{"status"}
+	}
+	sub := strings.ToLower(args[0])
+	rest := args[1:]
+
+	switch sub {
+	case "status":
+		fs := flag.NewFlagSet(":cua status", flag.ContinueOnError)
+		fs.SetOutput(errOut)
+		refresh := fs.Bool("refresh", false, "Re-probe remote host for open-computer-use binary")
+		if err := parseShellInterspersed(fs, rest); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil
+			}
+			return err
+		}
+		res, err := c.CUAStatus(ctx, *refresh)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Provider: %s | Enabled: %v | Available: %v\n", res.Provider, res.Enabled, res.Available)
+		if res.Binary != "" {
+			tag := ""
+			if res.Bundled {
+				tag = " (bundled)"
+			}
+			fmt.Fprintf(out, "Binary  : %s%s\n", res.Binary, tag)
+		}
+		if res.Version != "" {
+			fmt.Fprintf(out, "Version : %s\n", res.Version)
+		}
+		if res.Reason != "" {
+			fmt.Fprintf(out, "Reason  : %s\n", res.Reason)
+		}
+		return nil
+
+	case "doctor":
+		res, err := c.CUADoctor(ctx)
+		if err != nil {
+			return err
+		}
+		if res.Output != "" {
+			fmt.Fprintln(out, res.Output)
+		}
+		if res.Stderr != "" {
+			fmt.Fprintln(errOut, res.Stderr)
+		}
+		if !res.OK {
+			return fmt.Errorf("doctor exited with code %d", res.ExitCode)
+		}
+		return nil
+
+	case "tools", "list", "ls":
+		res, err := c.CUATools(ctx)
+		if err != nil {
+			return err
+		}
+		if !res.Capability.Available {
+			fmt.Fprintf(out, "CUA unavailable: %s\n", res.Capability.Reason)
+			return nil
+		}
+		if len(res.Tools) == 0 {
+			fmt.Fprintln(out, "(no tools exposed)")
+			return nil
+		}
+		for _, t := range res.Tools {
+			desc := strings.TrimSpace(strings.ReplaceAll(t.Description, "\n", " "))
+			fmt.Fprintf(out, "  %-28s %s\n", t.Name, desc)
+		}
+		return nil
+
+	case "call", "run":
+		fs := flag.NewFlagSet(":cua call", flag.ContinueOnError)
+		fs.SetOutput(errOut)
+		rawArgsFlag := fs.String("args", "", "JSON object of tool arguments")
+		timeoutSec := fs.Int("timeout", 60, "Timeout in seconds")
+		saveImage := fs.String("save-image", "", "Save returned image block(s) to local path")
+		if err := parseShellInterspersed(fs, rest); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil
+			}
+			return err
+		}
+		if fs.NArg() < 1 {
+			return errors.New("usage: :cua call [--args JSON] [--timeout SEC] [--save-image PATH] <tool> [json-args]")
+		}
+		toolName := strings.TrimSpace(fs.Arg(0))
+		argStr := strings.TrimSpace(*rawArgsFlag)
+		if argStr == "" && fs.NArg() >= 2 {
+			argStr = strings.TrimSpace(strings.Join(fs.Args()[1:], " "))
+		}
+		if argStr == "" {
+			argStr = "{}"
+		}
+		if !json.Valid([]byte(argStr)) {
+			return fmt.Errorf("invalid JSON arguments: %s", argStr)
+		}
+		res, err := c.CUACall(ctx, protocol.CUACallParams{
+			Tool:       toolName,
+			Arguments:  json.RawMessage(argStr),
+			TimeoutSec: *timeoutSec,
+		})
+		if err != nil {
+			return err
+		}
+		imgCount := 0
+		for _, item := range res.Content {
+			switch item.Type {
+			case "text":
+				fmt.Fprintln(out, item.Text)
+			case "image":
+				if *saveImage != "" && item.Data != "" {
+					raw, derr := base64.StdEncoding.DecodeString(item.Data)
+					if derr != nil {
+						return fmt.Errorf("decode image block: %w", derr)
+					}
+					imgCount++
+					dst := *saveImage
+					if imgCount > 1 {
+						ext := filepath.Ext(dst)
+						dst = fmt.Sprintf("%s-%d%s", strings.TrimSuffix(dst, ext), imgCount, ext)
+					}
+					if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+						return err
+					}
+					if err := os.WriteFile(dst, raw, 0o644); err != nil {
+						return err
+					}
+					abs, _ := filepath.Abs(dst)
+					fmt.Fprintf(out, "saved image -> %s (%d bytes, %s)\n", abs, len(raw), item.MimeType)
+				} else {
+					fmt.Fprintf(out, "[image: %s, ~%d bytes; pass --save-image <path> to save locally]\n", item.MimeType, len(item.Data)*3/4)
+				}
+			default:
+				b, _ := json.Marshal(item)
+				fmt.Fprintln(out, string(b))
+			}
+		}
+		if res.IsError {
+			return fmt.Errorf("tool %q returned an error", toolName)
+		}
+		return nil
+
+	default:
+		return fmt.Errorf("unknown :cua subcommand %q (expected status|doctor|tools|call)", sub)
 	}
 }

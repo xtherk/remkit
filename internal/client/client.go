@@ -500,3 +500,29 @@ func (c *Client) ScreenCaptureRPC(ctx context.Context, p protocol.ScreenCaptureP
 	err := c.Call(ctx, "screen.capture", p, &res)
 	return &res, err
 }
+
+// ---- cua.* (open-computer-use) ----
+
+func (c *Client) CUAStatus(ctx context.Context, refresh bool) (*protocol.CUACapability, error) {
+	var res protocol.CUACapability
+	err := c.Call(ctx, "cua.status", protocol.CUAStatusParams{Refresh: refresh}, &res)
+	return &res, err
+}
+
+func (c *Client) CUATools(ctx context.Context) (*protocol.CUAToolsResult, error) {
+	var res protocol.CUAToolsResult
+	err := c.Call(ctx, "cua.tools", nil, &res)
+	return &res, err
+}
+
+func (c *Client) CUACall(ctx context.Context, p protocol.CUACallParams) (*protocol.CUACallResult, error) {
+	var res protocol.CUACallResult
+	err := c.Call(ctx, "cua.call", p, &res)
+	return &res, err
+}
+
+func (c *Client) CUADoctor(ctx context.Context) (*protocol.CUADoctorResult, error) {
+	var res protocol.CUADoctorResult
+	err := c.Call(ctx, "cua.doctor", nil, &res)
+	return &res, err
+}

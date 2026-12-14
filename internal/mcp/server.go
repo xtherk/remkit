@@ -11,12 +11,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"remkit/internal/client"
 	"remkit/internal/protocol"
 )
 
-const mcpProtocolVersion = "2024-11-05"
+const (
+	mcpProtocolVersion  = "2024-11-05"
+	remoteCUAToolPrefix = "remote_cua_"
+	cuaToolsListTimeout = 10 * time.Second
+)
 
 // Server exposes all remote agent capabilities as an MCP (Model Context Protocol)
 // JSON-RPC 2.0 server so AI coding agents can operate the remote host natively.
@@ -178,7 +183,7 @@ func (s *Server) handleRequest(ctx context.Context, req rpcReq) *rpcResp {
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Result: map[string]any{
-				"tools": s.toolDefinitions(),
+				"tools": s.listTools(ctx),
 			},
 		}
 
@@ -616,8 +621,74 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		return callToolResult{Content: content}
 
 	default:
+		if strings.HasPrefix(name, remoteCUAToolPrefix) {
+			cuaTool := strings.TrimPrefix(name, remoteCUAToolPrefix)
+			res, err := s.client.CUACall(ctx, protocol.CUACallParams{
+				Tool:      cuaTool,
+				Arguments: rawArgs,
+			})
+			if err != nil {
+				return errRes(err)
+			}
+			content := make([]toolContent, 0, len(res.Content))
+			for _, c := range res.Content {
+				content = append(content, toolContent{
+					Type:     c.Type,
+					Text:     c.Text,
+					Data:     c.Data,
+					MimeType: c.MimeType,
+				})
+			}
+			if len(content) == 0 {
+				content = []toolContent{{Type: "text", Text: "{}"}}
+			}
+			return callToolResult{
+				Content: content,
+				IsError: res.IsError,
+			}
+		}
 		return errRes(fmt.Errorf("unknown tool %q", name))
 	}
+}
+
+func (s *Server) listTools(ctx context.Context) []toolDef {
+	defs := s.toolDefinitions()
+
+	cuaCtx, cancel := context.WithTimeout(ctx, cuaToolsListTimeout)
+	defer cancel()
+
+	res, err := s.client.CUATools(cuaCtx)
+	if err != nil || res == nil || !res.Capability.Available || len(res.Tools) == 0 {
+		return defs
+	}
+
+	for _, t := range res.Tools {
+		if strings.TrimSpace(t.Name) == "" {
+			continue
+		}
+		schema := map[string]any{
+			"type":       "object",
+			"properties": map[string]any{},
+		}
+		if len(t.InputSchema) > 0 {
+			var parsed map[string]any
+			if uerr := json.Unmarshal(t.InputSchema, &parsed); uerr == nil && len(parsed) > 0 {
+				schema = parsed
+			}
+		}
+		desc := strings.TrimSpace(t.Description)
+		if desc != "" {
+			desc = "[Remote Computer Use / open-computer-use] " + desc
+		} else {
+			desc = fmt.Sprintf("[Remote Computer Use / open-computer-use] Execute %s on the remote desktop.", t.Name)
+		}
+		defs = append(defs, toolDef{
+			Name:        remoteCUAToolPrefix + t.Name,
+			Description: desc,
+			InputSchema: schema,
+		})
+	}
+	return defs
 }
 
 func formatReadResult(r *protocol.ReadResult) string {
@@ -660,7 +731,7 @@ func (s *Server) toolDefinitions() []toolDef {
 	return []toolDef{
 		{
 			Name:        "remote_sysinfo",
-			Description: "Inspect the remote host: name, description, OS, CPU arch, hostname, registered projects, default shell, and installed dev toolchains.",
+			Description: "Inspect the remote host: name, description, OS, CPU arch, hostname, registered projects, default shell, screen/computer-use capabilities, and installed dev toolchains.",
 			InputSchema: obj(map[string]any{}),
 		},
 		{

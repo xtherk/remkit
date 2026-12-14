@@ -172,6 +172,7 @@ type SysInfoResult struct {
 	Toolchains     map[string]string `json:"toolchains"`
 	VSInstances    []VSInstance      `json:"vs_instances,omitempty"`
 	Screen         *ScreenCapability `json:"screen,omitempty"`
+	CUA            *CUACapability    `json:"cua,omitempty"`
 }
 
 // ---- fs.* ----
@@ -548,4 +549,67 @@ type ScreenCaptureMeta struct {
 type ScreenCaptureResult struct {
 	ScreenCaptureMeta
 	DataBase64 string `json:"data_base64,omitempty"`
+}
+
+// ---- cua.* (Computer Use via iFurySt/open-computer-use MCP stdio bridge) ----
+
+// CUACapability describes Computer Use (open-computer-use / ocu) availability on the remote host.
+type CUACapability struct {
+	Enabled   bool   `json:"enabled"`
+	Available bool   `json:"available"`
+	Provider  string `json:"provider,omitempty"` // "open-computer-use"
+	Binary    string `json:"binary,omitempty"`
+	Bundled   bool   `json:"bundled,omitempty"`
+	Version   string `json:"version,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+// CUAStatusParams optionally requests a fresh binary/version probe.
+type CUAStatusParams struct {
+	Refresh bool `json:"refresh,omitempty"`
+}
+
+// CUATool mirrors an MCP tool definition exposed by open-computer-use.
+type CUATool struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description,omitempty"`
+	InputSchema json.RawMessage `json:"input_schema,omitempty"`
+}
+
+// CUAToolsResult is returned by cua.tools.
+type CUAToolsResult struct {
+	Capability CUACapability `json:"capability"`
+	Tools      []CUATool     `json:"tools"`
+}
+
+// CUACallParams invokes a single tool on the remote open-computer-use MCP server.
+type CUACallParams struct {
+	Tool       string          `json:"tool"`
+	Arguments  json.RawMessage `json:"arguments,omitempty"`
+	TimeoutSec int             `json:"timeout_sec,omitempty"`
+}
+
+// CUAContent mirrors an MCP content block (text or base64 image) returned by open-computer-use.
+type CUAContent struct {
+	Type     string `json:"type"`
+	Text     string `json:"text,omitempty"`
+	Data     string `json:"data,omitempty"`
+	MimeType string `json:"mime_type,omitempty"`
+}
+
+// CUACallResult is returned by cua.call.
+type CUACallResult struct {
+	Tool       string       `json:"tool"`
+	Content    []CUAContent `json:"content"`
+	IsError    bool         `json:"is_error,omitempty"`
+	DurationMs int64        `json:"duration_ms"`
+}
+
+// CUADoctorResult is returned by cua.doctor (runs `<binary> doctor`).
+type CUADoctorResult struct {
+	OK       bool   `json:"ok"`
+	Binary   string `json:"binary,omitempty"`
+	ExitCode int    `json:"exit_code"`
+	Output   string `json:"output,omitempty"`
+	Stderr   string `json:"stderr,omitempty"`
 }

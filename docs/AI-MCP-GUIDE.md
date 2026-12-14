@@ -112,6 +112,9 @@ All **Scoped Tools** accept optional `project` (string) and `session_id` (string
 | `remote_screen_windows` | List windows with `window_id`, PID, process, title, bounds, state | `pid?`, `process?`, `title?`, `title_regex?`, `include_hidden?`, `include_minimized?` |
 | `remote_screenshot` | Capture display, all displays, window (by ID/PID/process/title), active window, or region; returns metadata + MCP `image` block | `display?`, `display_id?`, `all_displays?`, `window_id?`, `pid?`, `process?`, `title?`, `title_regex?`, `active?`, `pick?`, `region?`, `restore?`, `use_screen_dc?`, `format?`, `quality?`, `max_width?` (default 1920; `0` for native), `max_height?`, `remote_path?`, `local_path?`, `include_image?` |
 
+### Remote Computer Use (`remote_cua_*`, Dynamic — Optional)
+When `iFurySt/open-computer-use` (`open-computer-use` / `ocu`) is installed and enabled on the remote agent host, `tools/list` automatically proxies every tool exposed by `open-computer-use mcp` under the `remote_cua_` prefix (for example `remote_cua_list_apps`, `remote_cua_list_windows`, `remote_cua_get_app_state`, `remote_cua_click`, `remote_cua_perform_secondary_action`, `remote_cua_scroll`, `remote_cua_drag`, `remote_cua_type_text`, `remote_cua_press_key`, `remote_cua_set_value`, plus macOS-only `remote_cua_query` and `remote_cua_select_text`), preserving both text and MCP `image` content blocks. If the binary is absent or disabled (`--no-cua`), no `remote_cua_*` tools are exposed and `remote_sysinfo.cua.available` is `false`. See [AI-CUA-GUIDE.md](AI-CUA-GUIDE.md) / [cua.md](cua.md) for the full desktop automation loop and platform rules.
+
 ---
 
 ## 4. Guardrails for AI Agents

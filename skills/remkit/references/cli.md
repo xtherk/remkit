@@ -155,6 +155,17 @@ remkit screenshot --window 0x1A0F2 --restore -o ./win.png
 remkit -s <sid> screenshot --process myapp --remote-out artifacts/ui.png --json
 ```
 
+### Remote Computer Use (`open-computer-use` / `ocu`, Optional)
+When `iFurySt/open-computer-use` (`open-computer-use` or `ocu`) is installed on the remote agent host (bundled next to `remkit-agent`, in `PATH`, or via `--cua-bin` / `REMKIT_CUA_BIN`), `remkit` automatically bridges its MCP tools (disable with `--no-cua` / `REMKIT_CUA=false`; when the binary is absent, CUA reports unavailable):
+```bash
+remkit cua status --json
+remkit cua doctor
+remkit cua tools --json
+remkit cua call list_apps --json
+remkit cua call get_app_state '{"app":"Notepad","include_screenshot":true}' --save-image ./notepad.png
+remkit cua call click '{"app":"Notepad","element_index":"12"}'
+```
+
 ---
 
 ## 4. Pitfalls & Best Practices

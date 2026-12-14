@@ -133,6 +133,13 @@ remkit screenshot -o ./desktop.png                        # 主屏全屏截图
 remkit screenshot --all-displays --max-width 1920 -o ./all.jpg
 remkit screenshot --process notepad -o ./notepad.png      # 按进程名过滤窗口截图
 remkit screenshot --window 0x1A0F2 --remote-out shots/win.png
+
+# 远端桌面自动化（可选集成 iFurySt/open-computer-use；远端有 open-computer-use / ocu 二进制则自动启用，没有则报告不可用）
+remkit cua status
+remkit cua doctor
+remkit cua tools
+remkit cua call list_apps
+remkit cua call get_app_state '{"app":"Notepad","include_screenshot":true}' --save-image ./notepad.png
 ```
 
 > 所有子命令均支持离线 `--help`（如 `remkit config --help`、`remkit edit --help`）以及全局 `--json` 参数，便于在 Python / Node.js / Shell 脚本与 AI 中直接使用。
@@ -143,7 +150,7 @@ remkit screenshot --window 0x1A0F2 --remote-out shots/win.png
 remkit shell --project backend
 # 自动创建隔离 Session，支持 Tab 补全（内置命令 + 本地/远端路径）、Ctrl+L 清屏、上下键历史、
 # cd 切换目录、直接执行远端命令，以及 :ls / :read / :grep / :glob / :download / :upload /
-# :screen / :screenshot / :proc / :clear 等内置命令，退出自动清理 Session
+# :screen / :screenshot / :cua / :proc / :clear 等内置命令，退出自动清理 Session
 ```
 
 #### 4. 形态 C：本地 HTTP 网关
@@ -155,7 +162,7 @@ remkit serve --listen 127.0.0.1:9878
 
 #### 5. 形态 D：接入 AI 编程助手（MCP Server + Agent Skill）
 
-在 Claude Code、T3 Code、Cursor、Antigravity、Codex 等支持 MCP 的客户端中配置 `remkit mcp`（共暴露 26 个 `remote_*` 工具，支持操作远端登记的任意项目、隔离 Session，以及截图与窗口检查）：
+在 Claude Code、T3 Code、Cursor、Antigravity、Codex 等支持 MCP 的客户端中配置 `remkit mcp`（内置 26 个 `remote_*` 工具，支持操作远端登记的任意项目、隔离 Session 以及截图与窗口检查；当远端 Agent 主机安装了 `iFurySt/open-computer-use` 时，还会自动透传其所有工具为 `remote_cua_*`）：
 
 ```json
 {
@@ -177,7 +184,8 @@ remkit mcp --target dev-server --transport http --listen 127.0.0.1:9877
 **面向 AI 的文档与即插即用 Skill（已自动打包进每个 `dist/` 目录）：**
 - **CLI 面向 AI 指南**：[docs/AI-CLI-GUIDE.md](docs/AI-CLI-GUIDE.md)
 - **MCP 面向 AI 指南**：[docs/AI-MCP-GUIDE.md](docs/AI-MCP-GUIDE.md)
-- **Agent Skill**：[skills/remkit/](skills/remkit/) — 将整个 `skills/remkit` 目录拷贝到客户端 Skills 目录（如 `~/.claude/skills/remkit`、`~/.agents/skills/remkit` 或项目内 `.claude/skills/remkit`），AI 即可自动按最佳实践调用 `remkit mcp` 或 `remkit` CLI。
+- **Computer Use 面向 AI 指南**：[docs/AI-CUA-GUIDE.md](docs/AI-CUA-GUIDE.md)
+- **Agent Skill**：[skills/remkit/](skills/remkit/) — 将整个 `skills/remkit` 目录拷贝到客户端 Skills 目录（如 `~/.claude/skills/remkit`、`~/.agents/skills/remkit` 或项目内 `.claude/skills/remkit`），AI 即可自动按最佳实践调用 `remkit mcp`、`remkit` CLI 及远端 Computer Use（当远端安装 `open-computer-use` 时）。
 
 ---
 
@@ -195,10 +203,12 @@ remkit mcp --target dev-server --transport http --listen 127.0.0.1:9877
 ```text
 remkit/
 ├── bin/
-│   └── bash.exe         # Windows 预编译 baocode-dev/bash-exe（自动检测并打包）
+│   ├── bash.exe         # Windows 预编译 baocode-dev/bash-exe（自动检测并打包）
+│   └── open-computer-use-cli-<ver>-<os>-<arch>.zip|.tar.gz  # 可选：iFurySt/open-computer-use 发布包或二进制（存在则自动解包打入对应 dist/）
 ├── docs/
 │   ├── AI-CLI-GUIDE.md  # remkit CLI 面向 AI 使用说明（自动打入分发包）
-│   └── AI-MCP-GUIDE.md  # remkit mcp 面向 AI 使用说明（自动打入分发包）
+│   ├── AI-MCP-GUIDE.md  # remkit mcp 面向 AI 使用说明（自动打入分发包）
+│   └── AI-CUA-GUIDE.md  # 远端 Computer Use 面向 AI 使用说明（自动打入分发包）
 ├── skills/
 │   └── remkit/          # 标准 Agent Skill（自动打入分发包）
 │       ├── SKILL.md

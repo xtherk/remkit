@@ -68,5 +68,6 @@ func (a *Agent) SysInfo() *protocol.SysInfoResult {
 		Toolchains:     toolchains,
 		VSInstances:    vsInstances,
 		Screen:         a.ScreenCapability(),
+		CUA:            a.CUACapability(false),
 	}
 }

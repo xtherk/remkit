@@ -31,6 +31,8 @@ type Config struct {
 	ConfigPath     string // Optional agent.json path to persist dynamic project edits
 	WebUI          bool   // Serve embedded Web management console at "/"
 	Screen         *bool  // Enable screen/window capture (defaults to true when nil)
+	CUA            *bool  // Enable open-computer-use integration when binary is present (defaults to true when nil)
+	CUABin         string // Optional explicit path to open-computer-use (ocu) binary
 }
 
 // Agent executes local filesystem, search, process, and shell operations on the host.
@@ -42,6 +44,7 @@ type Agent struct {
 	webUI          bool
 	screenEnabled  bool
 	screen         screenBackend
+	cua            *cuaBridge
 	projects       map[string]*projectEntry
 	defaultProject string
 	sessions       map[string]*sessionEntry
@@ -59,12 +62,17 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.Screen != nil {
 		screenEnabled = *cfg.Screen
 	}
+	cuaEnabled := true
+	if cfg.CUA != nil {
+		cuaEnabled = *cfg.CUA
+	}
 	a := &Agent{
 		name:          strings.TrimSpace(cfg.Name),
 		description:   strings.TrimSpace(cfg.Description),
 		configPath:    strings.TrimSpace(cfg.ConfigPath),
 		webUI:         cfg.WebUI,
 		screenEnabled: screenEnabled,
+		cua:           newCUABridge(cuaEnabled, cfg.CUABin),
 		sessions:      make(map[string]*sessionEntry),
 		token:         cfg.Token,
 	}
@@ -361,6 +369,26 @@ func (a *Agent) dispatch(r *http.Request, method string, rawParams json.RawMessa
 			return nil, invalidParamsErr(err.Error())
 		}
 		return wrapRes(a.ScreenCapture(r.Context(), p))
+
+	case "cua.status":
+		var p protocol.CUAStatusParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.CUAStatus(p))
+
+	case "cua.tools":
+		return wrapRes(a.CUATools(r.Context()))
+
+	case "cua.call":
+		var p protocol.CUACallParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.CUACall(r.Context(), p))
+
+	case "cua.doctor":
+		return wrapRes(a.CUADoctor(r.Context()))
 
 	default:
 		return nil, &protocol.RPCError{

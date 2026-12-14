@@ -164,6 +164,8 @@ func run(args []string) error {
 		return runScreen(ctx, c, g, subArgs)
 	case "screenshot", "shot":
 		return runScreenshot(ctx, c, g, subArgs)
+	case "cua", "ocu":
+		return runCUA(ctx, c, g, subArgs)
 	case "shell", "sh":
 		return runShell(ctx, c, g, subArgs)
 	case "serve", "gateway":
@@ -255,6 +257,23 @@ func runInfo(ctx context.Context, c *client.Client, g globalOpts) error {
 			fmt.Printf("Screen   : enabled (%s)\n", res.Screen.Backend)
 		} else {
 			fmt.Printf("Screen   : unavailable (%s)\n", res.Screen.Reason)
+		}
+	}
+	if res.CUA != nil {
+		if !res.CUA.Enabled {
+			fmt.Printf("CUA      : disabled\n")
+		} else if res.CUA.Available {
+			tag := ""
+			if res.CUA.Bundled {
+				tag = " (bundled)"
+			}
+			ver := ""
+			if res.CUA.Version != "" {
+				ver = " " + res.CUA.Version
+			}
+			fmt.Printf("CUA      : enabled (%s%s -> %s%s)\n", res.CUA.Provider, ver, res.CUA.Binary, tag)
+		} else {
+			fmt.Printf("CUA      : unavailable (%s)\n", res.CUA.Reason)
 		}
 	}
 	if len(res.Toolchains) > 0 {
@@ -1390,6 +1409,7 @@ Commands:
   proc start|list|status|kill Manage long-running background processes on the remote host
   screen displays|windows|capture Inspect remote displays/windows and capture screenshots
   screenshot [flags] [out]   Capture remote full-screen, display, window, or region screenshot (alias: shot)
+  cua status|doctor|tools|call Remote desktop automation via open-computer-use (alias: ocu)
 
 Local Modes:
   shell                      Interactive remote REPL shell with isolated session & built-ins

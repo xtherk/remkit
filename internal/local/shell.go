@@ -154,6 +154,7 @@ func RunShell(ctx context.Context, c *client.Client, in io.Reader, out io.Writer
 			fmt.Fprintln(out, "  :upload <local> [remote]        Upload local file to remote path (alias: :push)")
 			fmt.Fprintln(out, "  :screen displays|windows|capture Inspect remote displays/windows or capture screen")
 			fmt.Fprintln(out, "  :screenshot [flags] [out]       Capture remote screenshot (alias: :shot)")
+			fmt.Fprintln(out, "  :cua status|doctor|tools|call   Remote desktop automation via open-computer-use (alias: :ocu)")
 			fmt.Fprintln(out, "  :proc start|list|status|kill    Manage background processes in this session")
 			fmt.Fprintln(out, "  :clear / clear                  Clear terminal screen (shortcut: Ctrl+L)")
 			fmt.Fprintln(out, "  :exit                           Close session and exit interactive shell")
@@ -191,6 +192,15 @@ func RunShell(ctx context.Context, c *client.Client, in io.Reader, out io.Writer
 			}
 			fmt.Fprintf(out, "Hostname: %s | OS/Arch: %s/%s | Shell: %s | Session: %s | Project: %s\n",
 				cur.Hostname, cur.OS, cur.Arch, cur.DefaultShell, sess.ID, sess.Project)
+			if cur.CUA != nil {
+				if !cur.CUA.Enabled {
+					fmt.Fprintln(out, "CUA: disabled")
+				} else if cur.CUA.Available {
+					fmt.Fprintf(out, "CUA: available (%s -> %s)\n", cur.CUA.Provider, cur.CUA.Binary)
+				} else {
+					fmt.Fprintf(out, "CUA: unavailable (%s)\n", cur.CUA.Reason)
+				}
+			}
 			continue
 
 		case line == "cd" || strings.HasPrefix(line, "cd "):
@@ -317,6 +327,17 @@ func RunShell(ctx context.Context, c *client.Client, in io.Reader, out io.Writer
 			}
 			if modified {
 				completer.Invalidate()
+			}
+			continue
+
+		case hasShellCmd(line, ":cua", ":ocu"):
+			args, err := splitShellArgs(trimShellCmd(line, ":cua", ":ocu"))
+			if err != nil {
+				fmt.Fprintf(errOut, "cua: %v\n", err)
+				continue
+			}
+			if err := runShellCUA(ctx, c, args, out, errOut); err != nil {
+				fmt.Fprintf(errOut, "cua: %v\n", err)
 			}
 			continue
 

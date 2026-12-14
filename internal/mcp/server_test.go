@@ -26,6 +26,7 @@ func TestMCPStdioLifecycle(t *testing.T) {
 		Project: root,
 		Sandbox: true,
 		Token:   token,
+		CUA:     agent.BoolPtr(false),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -200,5 +201,143 @@ func TestMCPScreenshotImageContent(t *testing.T) {
 	raw, err := base64.StdEncoding.DecodeString(shotResp.Result.Content[1].Data)
 	if err != nil || !bytes.Equal(raw, pngBytes) {
 		t.Fatalf("decoded image bytes mismatch: err=%v len=%d", err, len(raw))
+	}
+}
+
+func TestMCPCUADynamicToolsAndPassthrough(t *testing.T) {
+	var pngBuf bytes.Buffer
+	_ = png.Encode(&pngBuf, image.NewRGBA(image.Rect(0, 0, 16, 16)))
+	pngBytes := pngBuf.Bytes()
+	pngB64 := base64.StdEncoding.EncodeToString(pngBytes)
+
+	var lastCalledTool string
+	var lastCalledArgs string
+
+	mux := http.NewServeMux()
+	mux.HandleFunc(protocol.RPCEndpoint, func(w http.ResponseWriter, r *http.Request) {
+		var req protocol.RPCRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+
+		switch req.Method {
+		case "cua.tools":
+			resBytes, _ := json.Marshal(protocol.CUAToolsResult{
+				Capability: protocol.CUACapability{
+					Enabled:   true,
+					Available: true,
+					Provider:  "open-computer-use",
+					Binary:    "/usr/local/bin/open-computer-use",
+				},
+				Tools: []protocol.CUATool{
+					{
+						Name:        "list_apps",
+						Description: "List running apps",
+						InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+					},
+					{
+						Name:        "get_app_state",
+						Description: "Get app AX tree and screenshot",
+						InputSchema: json.RawMessage(`{"type":"object","properties":{"app":{"type":"string"}},"required":["app"]}`),
+					},
+				},
+			})
+			_ = json.NewEncoder(w).Encode(protocol.RPCResponse{JSONRPC: "2.0", ID: req.ID, Result: resBytes})
+
+		case "cua.call":
+			var p protocol.CUACallParams
+			_ = json.Unmarshal(req.Params, &p)
+			lastCalledTool = p.Tool
+			lastCalledArgs = string(p.Arguments)
+
+			resBytes, _ := json.Marshal(protocol.CUACallResult{
+				Tool: p.Tool,
+				Content: []protocol.CUAContent{
+					{Type: "text", Text: `{"app":"Calculator","nodes":5}`},
+					{Type: "image", Data: pngB64, MimeType: "image/png"},
+				},
+			})
+			_ = json.NewEncoder(w).Encode(protocol.RPCResponse{JSONRPC: "2.0", ID: req.ID, Result: resBytes})
+		}
+	})
+
+	httpSrv := httptest.NewServer(mux)
+	defer httpSrv.Close()
+
+	cli, err := client.New(client.Options{Host: httpSrv.URL, Token: "test-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"remote_cua_get_app_state","arguments":{"app":"Calculator"}}}`,
+	}, "\n") + "\n"
+
+	var out bytes.Buffer
+	srv := mcp.NewServer(cli, strings.NewReader(input), &out)
+	if err := srv.Serve(context.Background()); err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 responses, got %d:\n%s", len(lines), out.String())
+	}
+
+	var listResp struct {
+		Result struct {
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &listResp); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	if len(listResp.Result.Tools) != 28 {
+		t.Fatalf("expected 26 base + 2 dynamic CUA tools = 28, got %d", len(listResp.Result.Tools))
+	}
+	foundListApps, foundGetAppState := false, false
+	for _, tool := range listResp.Result.Tools {
+		if tool.Name == "remote_cua_list_apps" {
+			foundListApps = true
+		}
+		if tool.Name == "remote_cua_get_app_state" {
+			foundGetAppState = true
+		}
+	}
+	if !foundListApps || !foundGetAppState {
+		t.Fatalf("missing proxied CUA tools in tools/list: %+v", listResp.Result.Tools)
+	}
+
+	if lastCalledTool != "get_app_state" || !strings.Contains(lastCalledArgs, "Calculator") {
+		t.Fatalf("unexpected forwarded CUA call: tool=%q args=%s", lastCalledTool, lastCalledArgs)
+	}
+
+	var callResp struct {
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Type     string `json:"type"`
+				Text     string `json:"text"`
+				Data     string `json:"data"`
+				MimeType string `json:"mimeType"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &callResp); err != nil {
+		t.Fatalf("decode tools/call: %v", err)
+	}
+	if callResp.Result.IsError || len(callResp.Result.Content) != 2 {
+		t.Fatalf("unexpected CUA tool result: %+v", callResp.Result)
+	}
+	if callResp.Result.Content[0].Type != "text" || !strings.Contains(callResp.Result.Content[0].Text, "Calculator") {
+		t.Fatalf("unexpected text content: %+v", callResp.Result.Content[0])
+	}
+	if callResp.Result.Content[1].Type != "image" || callResp.Result.Content[1].MimeType != "image/png" {
+		t.Fatalf("unexpected image content: %+v", callResp.Result.Content[1])
+	}
+	decoded, err := base64.StdEncoding.DecodeString(callResp.Result.Content[1].Data)
+	if err != nil || !bytes.Equal(decoded, pngBytes) {
+		t.Fatalf("CUA image bytes mismatch: err=%v len=%d", err, len(decoded))
 	}
 }
