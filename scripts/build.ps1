@@ -1,5 +1,6 @@
 param(
-    [switch]$AllPlatforms
+    [switch]$AllPlatforms,
+    [string[]]$Target
 )
 
 $ErrorActionPreference = "Stop"
@@ -7,6 +8,53 @@ $Root = Split-Path -Parent $PSScriptRoot
 $Dist = Join-Path $Root "dist"
 $BinDir = Join-Path $Root "bin"
 New-Item -ItemType Directory -Force -Path $Dist | Out-Null
+
+$AllTargets = @(
+    "windows/amd64",
+    "linux/amd64",
+    "linux/arm64",
+    "darwin/arm64",
+    "darwin/amd64"
+)
+
+function Resolve-Targets {
+    param([string[]]$RawTargets)
+
+    $resolved = New-Object System.Collections.Generic.List[string]
+    foreach ($item in $RawTargets) {
+        foreach ($part in ($item -split ',')) {
+            $t = $part.Trim().ToLowerInvariant()
+            if (-not $t) { continue }
+            switch ($t) {
+                "all"     { foreach ($x in $AllTargets) { $resolved.Add($x) } }
+                "windows" { $resolved.Add("windows/amd64") }
+                "win"     { $resolved.Add("windows/amd64") }
+                "linux"   { $resolved.Add("linux/amd64"); $resolved.Add("linux/arm64") }
+                "darwin"  { $resolved.Add("darwin/arm64"); $resolved.Add("darwin/amd64") }
+                "macos"   { $resolved.Add("darwin/arm64"); $resolved.Add("darwin/amd64") }
+                "mac"     { $resolved.Add("darwin/arm64"); $resolved.Add("darwin/amd64") }
+                default {
+                    $norm = $t -replace '-', '/'
+                    if ($norm -notmatch '^[a-z0-9]+/[a-z0-9]+$') {
+                        throw "Invalid target '$part'. Expected <os>/<arch> (e.g. linux/amd64, darwin/arm64, windows/amd64) or all/windows/linux/darwin."
+                    }
+                    $resolved.Add($norm)
+                }
+            }
+        }
+    }
+
+    # Deduplicate preserving order
+    $seen = @{}
+    $unique = @()
+    foreach ($r in $resolved) {
+        if (-not $seen.ContainsKey($r)) {
+            $seen[$r] = $true
+            $unique += $r
+        }
+    }
+    return $unique
+}
 
 # Keep self-contained skill references synced with docs/AI-*.md
 $SkillRefs = Join-Path $Root "skills\remkit\references"
@@ -117,23 +165,35 @@ function Bundle-CUA {
     Write-Host "  Skipped open-computer-use (optional: no binary/archive found in bin/ for $GoOS/$GoArch)"
 }
 
-$env:CGO_ENABLED = "0"
-
 function Build-Target {
     param([string]$GoOS, [string]$GoArch)
     $ext = if ($GoOS -eq "windows") { ".exe" } else { "" }
     $outDir = Join-Path $Dist "$GoOS-$GoArch"
     New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
-    $env:GOOS = $GoOS
-    $env:GOARCH = $GoArch
+    $prevGOOS = $env:GOOS
+    $prevGOARCH = $env:GOARCH
+    $prevCGO = $env:CGO_ENABLED
 
     Write-Host "Building remkit + remkit-agent for $GoOS/$GoArch..."
     Push-Location $Root
     try {
+        $env:CGO_ENABLED = "0"
+        $env:GOOS = $GoOS
+        $env:GOARCH = $GoArch
+
         go build -trimpath -ldflags="-s -w" -o (Join-Path $outDir "remkit$ext") ./cmd/remkit
+        if ($LASTEXITCODE -ne 0) {
+            throw "go build remkit failed for $GoOS/$GoArch (exit $LASTEXITCODE)"
+        }
         go build -trimpath -ldflags="-s -w" -o (Join-Path $outDir "remkit-agent$ext") ./cmd/remkit-agent
+        if ($LASTEXITCODE -ne 0) {
+            throw "go build remkit-agent failed for $GoOS/$GoArch (exit $LASTEXITCODE)"
+        }
     } finally {
+        $env:GOOS = $prevGOOS
+        $env:GOARCH = $prevGOARCH
+        $env:CGO_ENABLED = $prevCGO
         Pop-Location
     }
 
@@ -168,14 +228,18 @@ function Build-Target {
     Write-Host "  Bundled docs/ + skills/remkit/ -> $outDir"
 }
 
+$targetsToBuild = @()
 if ($AllPlatforms) {
-    Build-Target "windows" "amd64"
-    Build-Target "linux" "amd64"
-    Build-Target "linux" "arm64"
-    Build-Target "darwin" "arm64"
-    Build-Target "darwin" "amd64"
+    $targetsToBuild = $AllTargets
+} elseif ($Target -and $Target.Count -gt 0) {
+    $targetsToBuild = Resolve-Targets $Target
 } else {
-    Build-Target (go env GOOS) (go env GOARCH)
+    $targetsToBuild = @("$(go env GOOS)/$(go env GOARCH)")
+}
+
+foreach ($t in $targetsToBuild) {
+    $parts = $t -split '/'
+    Build-Target $parts[0] $parts[1]
 }
 
 Write-Host "Done! Artifacts in $Dist"
