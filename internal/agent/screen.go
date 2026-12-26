@@ -193,6 +193,9 @@ func (a *Agent) captureScreenBytes(ctx context.Context, p protocol.ScreenCapture
 	if !a.screenEnabled {
 		return nil, nil, forbiddenErr(errors.New("screen capture is disabled on this agent"))
 	}
+	if rpcErr := a.checkPermission("screen.capture"); rpcErr != nil {
+		return nil, nil, rpcErr
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}

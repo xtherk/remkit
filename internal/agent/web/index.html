@@ -1,659 +1,824 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>remkit-agent 控制台</title>
 <script>
 (function() {
   var saved = localStorage.getItem('remkit_theme');
-  var theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  var theme = (saved === 'dark' || saved === 'light') ? saved : 'light';
   document.documentElement.setAttribute('data-theme', theme);
 })();
 </script>
 <style>
-:root {
+:root, :root[data-theme="light"] {
+  --bg: #f6f8fb;
+  --surface: #ffffff;
+  --surface-muted: #f8fafc;
+  --surface-subtle: #f1f5f9;
+  --row-hover: #fafcff;
+  --nav-bg: rgba(255, 255, 255, 0.94);
+  --text: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --border: #e2e8f0;
+  --border-hover: #cbd5e1;
+  --primary: #0067e6;
+  --primary-hover: #0054bd;
+  --primary-soft: rgba(0, 103, 230, 0.08);
+  --primary-ring: rgba(0, 103, 230, 0.14);
+  --success: #16a34a;
+  --success-soft: rgba(22, 163, 74, 0.09);
+  --warn: #b45309;
+  --warn-soft: rgba(217, 119, 6, 0.10);
+  --danger: #dc2626;
+  --danger-hover: #b91c1c;
+  --danger-soft: rgba(220, 38, 38, 0.08);
+  --purple: #6d28d9;
+  --purple-soft: rgba(124, 58, 237, 0.08);
+  --switch-off: #cbd5e1;
+  --modal-overlay: rgba(15, 23, 42, 0.46);
   --radius: 12px;
-  --radius-sm: 8px;
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
-  --transition: background-color .2s ease, border-color .2s ease, color .2s ease, box-shadow .2s ease;
+  --radius-md: 8px;
+  --radius-sm: 6px;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.02);
+  --shadow-float: 0 10px 28px rgba(15, 23, 42, 0.10);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 
-/* Dark Theme */
 :root[data-theme="dark"] {
-  --bg: #0a0f1c;
-  --bg-glow: radial-gradient(900px 420px at 50% -120px, rgba(59, 130, 246, .16), transparent 70%);
-  --nav-bg: rgba(15, 23, 42, .78);
+  --bg: #0b1120;
   --surface: #111827;
-  --surface-2: #0d1424;
-  --surface-hover: rgba(148, 163, 184, .06);
-  --border: rgba(148, 163, 184, .14);
-  --border-strong: rgba(148, 163, 184, .26);
+  --surface-muted: #0f172a;
+  --surface-subtle: #1e293b;
+  --row-hover: rgba(148, 163, 184, 0.05);
+  --nav-bg: rgba(17, 24, 39, 0.92);
   --text: #f1f5f9;
   --text-secondary: #cbd5e1;
-  --muted: #94a3b8;
-  --accent: #3b82f6;
-  --accent-hover: #2563eb;
-  --accent-text: #ffffff;
-  --accent-soft: rgba(59, 130, 246, .15);
-  --accent-soft-text: #93c5fd;
-  --ok-soft: rgba(34, 197, 94, .14);
-  --ok-text: #86efac;
-  --ok-dot: #22c55e;
-  --warn-soft: rgba(245, 158, 11, .14);
-  --warn-text: #fcd34d;
-  --danger: #ef4444;
-  --danger-soft: rgba(239, 68, 68, .14);
-  --danger-text: #fca5a5;
-  --danger-hover: rgba(239, 68, 68, .24);
-  --muted-soft: rgba(148, 163, 184, .12);
-  --muted-soft-text: #cbd5e1;
-  --btn-sec-bg: rgba(148, 163, 184, .1);
-  --btn-sec-hover: rgba(148, 163, 184, .18);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .28);
-  --shadow-md: 0 8px 28px rgba(0, 0, 0, .34);
-  --code-bg: #080d18;
-  --modal-overlay: rgba(2, 6, 23, .72);
-}
-
-/* Light Theme */
-:root[data-theme="light"] {
-  --bg: #f4f7fb;
-  --bg-glow: radial-gradient(960px 420px at 50% -140px, rgba(37, 99, 235, .1), transparent 72%);
-  --nav-bg: rgba(255, 255, 255, .82);
-  --surface: #ffffff;
-  --surface-2: #f8fafc;
-  --surface-hover: #f8fafc;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --text: #0f172a;
-  --text-secondary: #334155;
-  --muted: #64748b;
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-text: #ffffff;
-  --accent-soft: #eff6ff;
-  --accent-soft-text: #1d4ed8;
-  --ok-soft: #ecfdf5;
-  --ok-text: #047857;
-  --ok-dot: #10b981;
-  --warn-soft: #fffbeb;
-  --warn-text: #b45309;
-  --danger: #dc2626;
-  --danger-soft: #fef2f2;
-  --danger-text: #b91c1c;
-  --danger-hover: #fee2e2;
-  --muted-soft: #f1f5f9;
-  --muted-soft-text: #475569;
-  --btn-sec-bg: #f1f5f9;
-  --btn-sec-hover: #e2e8f0;
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, .04), 0 1px 3px rgba(15, 23, 42, .03);
-  --shadow-md: 0 12px 32px rgba(15, 23, 42, .08), 0 2px 6px rgba(15, 23, 42, .04);
-  --code-bg: #f8fafc;
-  --modal-overlay: rgba(15, 23, 42, .45);
+  --text-muted: #94a3b8;
+  --border: #1e293b;
+  --border-hover: #334155;
+  --primary: #3b82f6;
+  --primary-hover: #2563eb;
+  --primary-soft: rgba(59, 130, 246, 0.14);
+  --primary-ring: rgba(59, 130, 246, 0.22);
+  --success: #22c55e;
+  --success-soft: rgba(34, 197, 94, 0.13);
+  --warn: #f59e0b;
+  --warn-soft: rgba(245, 158, 11, 0.14);
+  --danger: #f87171;
+  --danger-hover: #ef4444;
+  --danger-soft: rgba(239, 68, 68, 0.14);
+  --purple: #c4b5fd;
+  --purple-soft: rgba(139, 92, 246, 0.16);
+  --switch-off: #334155;
+  --modal-overlay: rgba(2, 6, 23, 0.72);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shadow-float: 0 14px 36px rgba(0, 0, 0, 0.45);
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+html, body { min-height: 100%; }
 body {
   margin: 0;
-  font-family: var(--font-sans);
-  background: var(--bg);
-  background-image: var(--bg-glow);
-  background-attachment: fixed;
-  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
   line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
   -webkit-font-smoothing: antialiased;
-  transition: var(--transition);
 }
 
-/* Top Navigation Bar */
-.topbar {
+.mono { font-family: var(--mono); }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* ── App Shell ── */
+.app-shell { display: flex; min-height: 100vh; }
+.sidebar {
+  width: 236px;
+  flex-shrink: 0;
   position: sticky;
   top: 0;
-  z-index: 30;
-  background: var(--nav-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--border);
-  transition: var(--transition);
+  height: 100vh;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  z-index: 40;
+  transition: transform 0.2s ease;
 }
-.topbar-inner {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 12px 24px;
+.sidebar-head {
+  height: 58px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
 }
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.brand-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #2563eb, #06b6d4);
+.brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.brand-logo {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--primary);
   color: #fff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, .28);
   flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(0, 103, 230, 0.22);
 }
-.brand-title {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+.brand-name { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); white-space: nowrap; }
+.brand-ver {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
 }
-.live-pill {
+
+.sidebar-nav {
+  padding: 12px 10px;
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nav-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 12px 10px 4px;
+  letter-spacing: 0.03em;
+}
+.nav-section-label:first-child { padding-top: 2px; }
+
+.nav-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.nav-item:hover { background: var(--surface-muted); color: var(--text); }
+.nav-item.active {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-color: rgba(0, 103, 230, 0.16);
+  font-weight: 600;
+}
+.nav-item-left { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
+.nav-item-left svg { width: 15px; height: 15px; flex-shrink: 0; opacity: 0.78; }
+.nav-item.active .nav-item-left svg { opacity: 1; color: var(--primary); }
+
+.nav-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
   border-radius: 999px;
-  font-size: 12px;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 11px;
   font-weight: 600;
-  background: var(--ok-soft);
-  color: var(--ok-text);
+  flex-shrink: 0;
 }
-.live-dot {
+.nav-item.active .nav-badge { background: rgba(0, 103, 230, 0.14); color: var(--primary); }
+.nav-badge.ok { background: var(--success-soft); color: var(--success); }
+.nav-badge.warn { background: var(--warn-soft); color: var(--warn); }
+
+.sidebar-foot {
+  padding: 11px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sidebar-host {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--ok-dot);
-  box-shadow: 0 0 0 3px var(--ok-soft);
-  animation: pulse 2.2s infinite;
+  background: var(--text-muted);
+  flex-shrink: 0;
+  display: inline-block;
 }
-@keyframes pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: .6; transform: scale(.88); }
-}
+.dot.ok { background: var(--success); }
+.dot.warn { background: #d97706; }
+.dot.err { background: var(--danger); }
+.dot.blue { background: var(--primary); }
 
-.container {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 24px 24px 56px;
-}
+.sidebar-backdrop { display: none; position: fixed; inset: 0; background: var(--modal-overlay); z-index: 35; }
+.sidebar-backdrop.open { display: block; }
 
-/* Badges */
-.badge {
+/* ── Main Column & Navbar ── */
+.main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.navbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: 58px;
+  background: var(--nav-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+.navbar-inner {
+  height: 100%;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.page-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.page-title { margin: 0; font-size: 15.5px; font-weight: 600; color: var(--text); letter-spacing: -0.01em; }
+.nav-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.menu-btn { display: none; }
+
+.host-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 9px;
-  border-radius: 999px;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-family: var(--mono);
   font-size: 12px;
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: nowrap;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
 }
-.badge.accent { background: var(--accent-soft); color: var(--accent-soft-text); }
-.badge.ok { background: var(--ok-soft); color: var(--ok-text); }
-.badge.warn { background: var(--warn-soft); color: var(--warn-text); }
-.badge.danger { background: var(--danger-soft); color: var(--danger-text); }
-.badge.muted { background: var(--muted-soft); color: var(--muted-soft-text); }
+.host-chip:hover { border-color: rgba(0, 103, 230, 0.35); color: var(--primary); background: var(--primary-soft); }
 
-/* KPI Grid */
-.kpi-grid {
+.container {
+  max-width: 1200px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 24px 28px 52px;
+}
+.view-panel { display: none; }
+.view-panel.active { display: block; }
+
+@media (max-width: 880px) {
+  .sidebar { position: fixed; left: 0; top: 0; bottom: 0; transform: translateX(-100%); box-shadow: var(--shadow-float); }
+  .sidebar.open { transform: translateX(0); }
+  .menu-btn { display: inline-flex; }
+  .navbar-inner { padding: 0 16px; }
+  .host-chip { display: none; }
+  .container { padding: 18px 16px 40px; }
+}
+
+/* ── Cards ── */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+}
+.card + .card { margin-top: 18px; }
+.card-header {
+  padding: 15px 22px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.card-title-group { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.card-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); letter-spacing: -0.01em; }
+.card-body { padding: 20px 22px; }
+.card-body.flush { padding: 0; }
+
+/* ── Overview Executive Layout ── */
+.kpi-row {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 22px;
+  gap: 16px;
+  margin-bottom: 18px;
 }
-@media (max-width: 980px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .kpi-grid { grid-template-columns: 1fr; } }
+@media (max-width: 980px) { .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .kpi-row { grid-template-columns: 1fr; } }
 
 .kpi-card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 16px 18px;
-  box-shadow: var(--shadow-sm);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-card);
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  transition: var(--transition), transform .15s ease;
-}
-.kpi-card:hover {
-  border-color: var(--border-strong);
-}
-.kpi-top {
-  display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
+  min-width: 0;
+  transition: border-color 0.15s ease;
 }
-.kpi-label {
+.kpi-card:hover { border-color: var(--border-hover); }
+.kpi-main { min-width: 0; flex: 1; }
+.kpi-label { font-size: 12.5px; font-weight: 500; color: var(--text-muted); margin-bottom: 6px; }
+.kpi-value {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kpi-value.sm-text { font-size: 17px; padding-top: 3px; }
+.kpi-foot {
+  margin-top: 6px;
   font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  letter-spacing: .01em;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .kpi-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
-.kpi-icon.blue { background: var(--accent-soft); color: var(--accent-soft-text); }
-.kpi-icon.green { background: var(--ok-soft); color: var(--ok-text); }
-.kpi-icon.amber { background: var(--warn-soft); color: var(--warn-text); }
-.kpi-icon.slate { background: var(--muted-soft); color: var(--muted-soft-text); }
-.kpi-value {
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
+.kpi-icon svg { width: 17px; height: 17px; }
+.kpi-icon.blue { background: var(--primary-soft); color: var(--primary); }
+.kpi-icon.green { background: var(--success-soft); color: var(--success); }
+.kpi-icon.purple { background: var(--purple-soft); color: var(--purple); }
+.kpi-icon.amber { background: var(--warn-soft); color: var(--warn); }
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 18px;
+  margin-bottom: 18px;
+  align-items: start;
+}
+@media (max-width: 960px) { .overview-grid { grid-template-columns: 1fr; } }
+
+.kv-list { display: flex; flex-direction: column; }
+.kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 22px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13.5px;
+}
+.kv-row:last-child { border-bottom: none; }
+.kv-k { color: var(--text-muted); flex-shrink: 0; font-size: 13px; }
+.kv-v {
+  color: var(--text);
+  font-weight: 500;
+  text-align: right;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 72%;
+}
+.kv-v .ellipsis {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.kpi-sub {
-  font-size: 12px;
-  color: var(--muted);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.kpi-sub.mono {
-  font-family: var(--font-mono);
-  cursor: pointer;
-}
-.kpi-sub.mono:hover {
-  color: var(--accent-soft-text);
 }
 
-/* Sections */
-.section {
+.status-list { display: flex; flex-direction: column; }
+.status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 22px;
+  border-bottom: 1px solid var(--border);
+}
+.status-row:last-child { border-bottom: none; }
+.status-row-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.status-row-name { font-size: 13.5px; font-weight: 500; color: var(--text); }
+.status-row-meta { font-size: 12px; color: var(--text-muted); margin-top: 1px; }
+.status-row-right { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+/* ── Compact Formal Metric Strip (MCP page) ── */
+.stat-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: var(--shadow-sm);
-  margin-bottom: 20px;
+  box-shadow: var(--shadow-card);
+  margin-bottom: 18px;
   overflow: hidden;
-  transition: var(--transition);
 }
-.section-head {
+@media (max-width: 760px) { .stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.stat-cell {
   padding: 16px 20px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+  border-right: 1px solid var(--border);
 }
-.section-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.stat-cell:last-child { border-right: none; }
+@media (max-width: 760px) {
+  .stat-cell { border-bottom: 1px solid var(--border); }
+  .stat-cell:nth-child(2n) { border-right: none; }
+  .stat-cell:nth-last-child(-n+2) { border-bottom: none; }
 }
-.section-title h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-}
-.section-sub {
-  font-size: 12px;
-  color: var(--muted);
-}
-.section-body {
-  padding: 18px 20px;
-}
+.stat-cell-lbl { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.stat-cell-val { font-family: var(--mono); font-size: 22px; font-weight: 700; color: var(--text); margin-top: 4px; line-height: 1.2; }
 
-/* Add Project Panel */
-.form-panel {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 14px 16px;
-  margin-bottom: 16px;
-}
-.form-row {
-  display: grid;
-  grid-template-columns: 1.1fr 2.2fr 1.5fr auto;
-  gap: 12px;
-  align-items: end;
-}
-@media (max-width: 860px) { .form-row { grid-template-columns: 1fr; } }
-
-.field label {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  margin-bottom: 5px;
-}
-input[type="text"], input[type="password"], select {
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  padding: 8px 11px;
-  font-size: 13px;
-  font-family: var(--font-sans);
-  width: 100%;
-  transition: var(--transition);
-}
-input::placeholder { color: var(--muted); opacity: .75; }
-input:focus, select:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.check-row {
-  display: flex;
-  gap: 20px;
-  align-items: center;
-  font-size: 12.5px;
-  color: var(--muted);
-  margin-top: 11px;
-  flex-wrap: wrap;
-}
-.check-row label {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  cursor: pointer;
-  user-select: none;
-}
-.check-row input[type="checkbox"] {
-  accent-color: var(--accent);
-  width: 15px;
-  height: 15px;
-  cursor: pointer;
-}
-
-/* Buttons */
-button {
+/* ── Buttons ── */
+.btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  background: var(--accent);
-  color: var(--accent-text);
-  border: 1px solid transparent;
-  padding: 8px 14px;
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-weight: 600;
+  padding: 7px 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-family: inherit;
   font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: var(--transition), transform .08s ease;
+  transition: all 0.15s ease;
 }
-button:hover { background: var(--accent-hover); }
-button:active { transform: translateY(1px); }
-button.secondary {
-  background: var(--btn-sec-bg);
-  color: var(--text);
-  border-color: var(--border);
+.btn:hover:not(:disabled) { border-color: var(--border-hover); color: var(--text); background: var(--surface-muted); }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(0, 103, 230, 0.2);
 }
-button.secondary:hover {
-  background: var(--btn-sec-hover);
-  border-color: var(--border-strong);
-}
-button.danger {
-  background: var(--danger-soft);
-  color: var(--danger-text);
-  border-color: transparent;
-}
-button.danger:hover { background: var(--danger-hover); }
-button.sm { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
-button.icon-btn {
-  padding: 7px 9px;
-  background: var(--btn-sec-bg);
-  color: var(--text-secondary);
-  border: 1px solid var(--border);
-}
-button.icon-btn:hover {
-  background: var(--btn-sec-hover);
-  color: var(--text);
-}
+.btn.primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); color: #fff; }
+.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.danger:hover:not(:disabled) { background: var(--danger-hover); border-color: var(--danger-hover); }
+.btn.sm { padding: 5px 10px; font-size: 12.5px; border-radius: var(--radius-sm); }
+.btn.lg { width: 100%; height: 42px; font-size: 14px; font-weight: 500; border-radius: 9px; }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--text-muted); padding: 5px 8px; }
+.btn.ghost:hover { color: var(--primary); background: var(--primary-soft); }
+.btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+.btn-group { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-/* Tables */
-.table-wrap {
-  width: 100%;
-  overflow-x: auto;
-}
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-th, td {
-  text-align: left;
-  padding: 11px 12px;
-  border-bottom: 1px solid var(--border);
-  vertical-align: middle;
-}
-th {
-  color: var(--muted);
-  font-weight: 600;
-  font-size: 12px;
-  background: var(--surface-2);
-}
-tbody tr:last-child td { border-bottom: none; }
-tbody tr { transition: background-color .12s ease; }
-tbody tr:hover { background: var(--surface-hover); }
-
-.mono {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-}
-.path-cell {
+/* ── Tags ── */
+.tag {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: 440px;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
-.path-text {
-  font-family: var(--font-mono);
+.tag.blue { background: var(--primary-soft); border-color: rgba(0, 103, 230, 0.22); color: var(--primary); }
+.tag.green { background: var(--success-soft); border-color: rgba(22, 163, 74, 0.25); color: var(--success); }
+.tag.purple { background: var(--purple-soft); border-color: rgba(124, 58, 237, 0.22); color: var(--purple); }
+.tag.warn { background: var(--warn-soft); border-color: rgba(217, 119, 6, 0.25); color: var(--warn); }
+.tag.danger { background: var(--danger-soft); border-color: rgba(220, 38, 38, 0.25); color: var(--danger); }
+
+/* ── Forms & Segmented Control ── */
+.form-panel {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 15px 17px;
+  margin-bottom: 18px;
+}
+.form-grid-proj { display: grid; grid-template-columns: 1.1fr 2.2fr 1.4fr auto; gap: 12px; align-items: end; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+@media (max-width: 820px) { .form-grid-proj, .grid-2 { grid-template-columns: 1fr; } }
+.field { display: flex; flex-direction: column; }
+.field-label { font-size: 12.5px; font-weight: 500; color: var(--text); margin-bottom: 6px; }
+input[type="text"], input[type="password"], input[type="number"], select, textarea {
+  width: 100%;
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.5;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+input:hover, select:hover, textarea:hover { border-color: var(--border-hover); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-ring); }
+textarea { resize: vertical; font-family: var(--mono); font-size: 12.5px; }
+input::placeholder, textarea::placeholder { color: #94a3b8; }
+
+.check-row { display: flex; gap: 20px; align-items: center; font-size: 12.5px; color: var(--text-secondary); margin-top: 11px; flex-wrap: wrap; }
+.check-row label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none; }
+.check-row input[type="checkbox"] { accent-color: var(--primary); width: 14px; height: 14px; cursor: pointer; }
+
+.segmented { display: grid; grid-template-columns: repeat(2, 1fr); padding: 3px; background: var(--surface-subtle); border: 1px solid var(--border); border-radius: 9px; gap: 3px; }
+.seg-btn {
+  padding: 7px 12px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.seg-btn:hover { color: var(--text); }
+.seg-btn.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
+
+/* ── Toggle Switch ── */
+.switch { position: relative; display: inline-block; width: 34px; height: 19px; flex-shrink: 0; }
+.switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.switch-track { position: absolute; inset: 0; border-radius: 999px; background: var(--switch-off); cursor: pointer; transition: background 0.18s ease; }
+.switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.2);
+  transition: transform 0.18s ease;
+}
+.switch input:checked + .switch-track { background: var(--primary); }
+.switch input:checked + .switch-track::after { transform: translateX(15px); }
+
+/* ── Data Table ── */
+.table-scroll { width: 100%; overflow-x: auto; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.data-table th {
+  padding: 11px 16px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.data-table td {
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  vertical-align: middle;
+}
+.data-table tbody tr:last-child td { border-bottom: none; }
+.data-table tbody tr:hover td { background: var(--row-hover); }
+
+.cell-sub { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+.path-pill {
+  display: inline-block;
+  max-width: 340px;
+  font-family: var(--mono);
   font-size: 12px;
   color: var(--text-secondary);
-  background: var(--surface-2);
+  background: var(--surface-muted);
   border: 1px solid var(--border);
   padding: 2px 8px;
-  border-radius: 6px;
+  border-radius: 5px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  vertical-align: middle;
 }
-.copy-mini {
-  padding: 3px 6px;
-  font-size: 11px;
+.status-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.status-inline.ok { color: var(--success); }
+.status-inline.err { color: var(--danger); }
+.status-inline.muted { color: var(--text-muted); }
+
+.row-ops { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.op-link {
+  padding: 4px 8px;
+  border: none;
+  border-radius: 5px;
   background: transparent;
-  color: var(--muted);
-  border: 1px solid transparent;
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
 }
-.copy-mini:hover {
-  background: var(--btn-sec-bg);
-  color: var(--text);
-  border-color: var(--border);
-}
+.op-link:hover { background: var(--primary-soft); }
+.op-link.danger { color: var(--danger); }
+.op-link.danger:hover { background: var(--danger-soft); }
+.empty-cell { padding: 48px 16px !important; text-align: center; color: var(--text-muted); font-size: 13.5px; }
 
-.actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-
-/* Empty State */
-.empty {
+/* ── Permission Matrix ── */
+.all-perm-bar {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 30px 16px;
-  color: var(--muted);
-  font-size: 13px;
-  text-align: center;
-}
-.empty-icon {
-  width: 40px;
-  height: 40px;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 16px;
+  margin-bottom: 14px;
   border-radius: 10px;
-  background: var(--muted-soft);
-  color: var(--muted);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.all-perm-bar.active { background: var(--primary-soft); border-color: rgba(0, 103, 230, 0.28); }
+.all-perm-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
+
+.perm-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.perm-table { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.perm-row {
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  transition: background 0.15s ease;
+}
+.perm-row:last-child { border-bottom: none; }
+.perm-row:hover { background: var(--surface-muted); }
+@media (max-width: 780px) { .perm-row { grid-template-columns: 1fr; gap: 10px; } }
+.mod-col { display: flex; align-items: center; gap: 10px; }
+.mod-name { font-size: 13.5px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.perm-row.is-off .mod-name { color: var(--text-muted); }
+
+.ops-col { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.perm-row.is-off .ops-col { opacity: 0.42; pointer-events: none; }
+
+.op-pill {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-}
-
-/* Floating Toast */
-.toast-stack {
-  position: fixed;
-  top: 72px;
-  right: 22px;
-  z-index: 60;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  pointer-events: none;
-}
-.toast-item {
-  pointer-events: auto;
-  min-width: 240px;
-  max-width: 420px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 500;
-  box-shadow: var(--shadow-md);
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  animation: slideIn .18s ease-out;
-}
-.toast-item.ok { border-color: var(--ok-dot); }
-.toast-item.err { border-color: var(--danger); color: var(--danger-text); }
-@keyframes slideIn {
-  from { opacity: 0; transform: translateY(-6px) scale(.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-/* Login Page */
-.login-page {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  position: relative;
-}
-.login-theme-btn {
-  position: fixed;
-  top: 18px;
-  right: 20px;
-}
-.login-card {
-  width: 100%;
-  max-width: 420px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 30px 28px 28px;
-  box-shadow: var(--shadow-md);
-}
-.login-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 10px;
-}
-.login-head h1 { margin: 0; font-size: 20px; font-weight: 700; }
-.login-desc { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
-.login-err {
-  display: none;
-  padding: 9px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  margin-bottom: 14px;
-  background: var(--danger-soft);
-  color: var(--danger-text);
-}
-.login-err.show { display: block; }
-.pw-wrap { position: relative; margin-bottom: 14px; }
-.pw-wrap input { padding-right: 40px; }
-.pw-toggle {
-  position: absolute;
-  right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-  padding: 5px 7px;
-  background: transparent;
-  color: var(--muted);
-  border: none;
-}
-.pw-toggle:hover { background: var(--btn-sec-bg); color: var(--text); }
-
-/* Modals */
-.modal-bg {
-  position: fixed;
-  inset: 0;
-  background: var(--modal-overlay);
-  backdrop-filter: blur(4px);
-  display: none;
-  align-items: center;
-  justify-content: center;
-  padding: 18px;
-  z-index: 50;
-}
-.modal-bg.open { display: flex; }
-.modal {
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 14px;
-  box-shadow: var(--shadow-md);
-  width: 100%;
-  max-width: 720px;
-  max-height: 86vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.modal-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--border);
-}
-.modal-head strong { font-size: 15px; }
-.modal-body { padding: 18px; overflow: auto; }
-.modal-foot {
-  padding: 12px 18px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  background: var(--surface-2);
-}
-pre.logs {
-  background: var(--code-bg);
+  background: var(--surface-muted);
   color: var(--text-secondary);
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  padding: 14px;
-  margin: 0;
-  font-family: var(--font-mono);
   font-size: 12px;
-  line-height: 1.55;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.14s ease;
+}
+.op-pill:hover { border-color: var(--border-hover); color: var(--text); }
+.op-pill input { display: none; }
+.op-pill .op-check { width: 12px; height: 12px; display: none; flex-shrink: 0; }
+.op-pill.checked { background: var(--primary-soft); border-color: rgba(0, 103, 230, 0.34); color: var(--primary); }
+.op-pill.checked .op-check { display: inline-block; }
+
+.row-action {
+  font-size: 12px;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  padding: 4px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+.row-action:hover { color: var(--primary); background: var(--primary-soft); }
+
+/* ── Toolchains & Code Box ── */
+.chip-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 6px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  font-family: var(--mono);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.chip:hover { border-color: rgba(0, 103, 230, 0.35); color: var(--primary); background: var(--primary-soft); }
+
+.code-box {
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--text);
   white-space: pre-wrap;
   word-break: break-all;
-  max-height: 56vh;
+  max-height: 320px;
   overflow: auto;
 }
-.spin { animation: spin .7s linear infinite; }
+
+/* ── Modals ── */
+.modal-backdrop { display: none; position: fixed; inset: 0; z-index: 80; align-items: center; justify-content: center; padding: 20px; background: var(--modal-overlay); }
+.modal-backdrop.open { display: flex; }
+.modal-dialog {
+  width: 100%;
+  max-width: 600px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.18);
+  overflow: hidden;
+}
+.modal-dialog.lg { max-width: 760px; }
+.modal-head { padding: 15px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.modal-head h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); }
+.modal-close { width: 28px; height: 28px; border: none; border-radius: 6px; background: transparent; color: var(--text-muted); font-size: 18px; line-height: 1; cursor: pointer; }
+.modal-close:hover { background: var(--surface-subtle); color: var(--text); }
+.modal-body { padding: 18px 20px; max-height: 72vh; overflow-y: auto; }
+.modal-foot { padding: 13px 20px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: flex-end; gap: 8px; background: var(--surface-muted); }
+
+/* ── MCP Tool Tester ── */
+.mcp-tool-list { display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow-y: auto; margin-bottom: 14px; }
+.mcp-tool-item {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.mcp-tool-item:hover { border-color: var(--border-hover); }
+.mcp-tool-item.selected { border-color: var(--primary); background: var(--primary-soft); }
+.mcp-tool-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mcp-tool-name { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--text); }
+.mcp-tool-desc { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
+
+/* ── Login ── */
+.login-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; position: relative; }
+.login-theme-btn { position: fixed; top: 18px; right: 20px; }
+.login-card { width: 100%; max-width: 396px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 28px 26px; box-shadow: var(--shadow-float); }
+.login-head { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.login-head h1 { margin: 0; font-size: 18px; font-weight: 600; }
+.pw-wrap { position: relative; margin-bottom: 14px; }
+.pw-wrap input { padding-right: 38px; }
+.pw-toggle {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 28px; height: 28px; border: none; border-radius: 6px;
+  background: transparent; color: var(--text-muted); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.pw-toggle:hover { background: var(--surface-subtle); color: var(--text); }
+.login-err { display: none; padding: 9px 12px; border-radius: 8px; background: var(--danger-soft); border: 1px solid rgba(220, 38, 38, 0.22); color: var(--danger); font-size: 12.5px; margin-bottom: 14px; }
+.login-err.show { display: block; }
+
+/* ── Toast ── */
+.toast-stack { position: fixed; top: 18px; right: 20px; z-index: 120; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 14px; border-radius: 9px;
+  background: var(--surface); border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  font-size: 13px; font-weight: 500; color: var(--text);
+  transition: opacity 0.2s ease;
+}
+.toast-item.ok { border-color: rgba(22, 163, 74, 0.3); }
+.toast-item.err { border-color: rgba(220, 38, 38, 0.35); color: var(--danger); }
+
+.spin { animation: spin 0.7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 </style>
 </head>
@@ -663,229 +828,664 @@ pre.logs {
 
 <!-- Login View -->
 <div id="loginView" class="login-page" style="display:none;">
-  <button class="icon-btn login-theme-btn" onclick="toggleTheme()" title="切换亮色 / 暗色主题" aria-label="切换主题">
+  <button type="button" class="btn sm login-theme-btn" onclick="toggleTheme()">
     <span class="theme-icon-slot"></span>
+    <span class="theme-label-slot"></span>
   </button>
   <div class="login-card">
     <div class="login-head">
-      <div class="brand-icon">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+      <div class="brand-logo">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
       </div>
-      <div>
-        <h1>remkit-agent</h1>
-      </div>
+      <h1>remkit-agent</h1>
     </div>
-    <p class="login-desc">输入远端 Agent 启动日志或 <code>agent.json</code> 中的 Bearer Token 以登录管理控制台。</p>
     <div id="loginErr" class="login-err"></div>
     <form id="loginForm">
+      <div class="field" style="margin-bottom:6px;">
+        <label class="field-label" for="tokenInput">Bearer Token</label>
+      </div>
       <div class="pw-wrap">
-        <input id="tokenInput" type="password" placeholder="粘贴 Bearer Token..." autocomplete="current-password" required />
-        <button type="button" class="pw-toggle" onclick="togglePw()" title="显示/隐藏 Token">
+        <input id="tokenInput" type="password" placeholder="输入访问 Token" autocomplete="current-password" required />
+        <button type="button" class="pw-toggle" onclick="togglePw()" title="显示/隐藏">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
       </div>
-      <button type="submit" style="width:100%;">登录控制台</button>
+      <button type="submit" class="btn primary lg">登录</button>
     </form>
   </div>
 </div>
 
 <!-- Main Console View -->
 <div id="appView" style="display:none;">
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand">
-        <div class="brand-icon">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+  <div id="sidebarBackdrop" class="sidebar-backdrop" onclick="closeSidebar()"></div>
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-head">
+        <div class="brand">
+          <div class="brand-logo">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          </div>
+          <span class="brand-name">remkit-agent</span>
         </div>
-        <span class="brand-title">remkit-agent</span>
-        <span id="hdrName" class="badge accent"></span>
-        <span id="hdrVer" class="badge muted"></span>
-        <span class="live-pill"><span class="live-dot"></span>在线</span>
+        <span id="hdrVer" class="brand-ver">v-</span>
       </div>
-      <div class="actions">
-        <button class="icon-btn" onclick="toggleTheme()" title="切换亮色 / 暗色主题" aria-label="切换主题">
-          <span class="theme-icon-slot"></span>
-          <span class="theme-label-slot" style="font-size:12px;"></span>
+
+      <nav class="sidebar-nav" aria-label="主导航">
+        <div class="nav-section-label">控制台</div>
+        <button type="button" class="nav-item active" data-tab="overview" onclick="switchTab('overview')">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            <span>系统总览</span>
+          </span>
         </button>
-        <button class="secondary sm" id="refreshBtn" onclick="refreshAll(true)">
-          <svg id="refreshIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-          刷新
+
+        <div class="nav-section-label">配置管理</div>
+        <button type="button" class="nav-item" data-tab="projects" onclick="switchTab('projects')">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span>项目管理</span>
+          </span>
+          <span id="navProjBadge" class="nav-badge">0</span>
         </button>
-        <button class="secondary sm" onclick="logout()">退出登录</button>
-      </div>
-    </div>
-  </header>
 
-  <main class="container">
-    <!-- Top KPI Cards -->
-    <div class="kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <span class="kpi-label">主机 / 平台</span>
-          <span class="kpi-icon blue">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        <button type="button" class="nav-item" data-tab="mcp" onclick="switchTab('mcp')">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+            <span>MCP 转发</span>
           </span>
-        </div>
-        <div class="kpi-value" id="stHost">-</div>
-        <div class="kpi-sub" id="stPlatform">-</div>
-      </div>
+          <span id="navMCPBadge" class="nav-badge">0</span>
+        </button>
 
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <span class="kpi-label">默认 Shell</span>
-          <span class="kpi-icon green">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+        <button type="button" class="nav-item" data-tab="permissions" onclick="switchTab('permissions')">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>权限控制</span>
           </span>
-        </div>
-        <div class="kpi-value" id="stShell">-</div>
-        <div class="kpi-sub mono" id="stShellPath" title="点击复制路径" onclick="copyText(this.dataset.raw || '')">-</div>
-      </div>
+          <span id="navPermBadge" class="nav-badge ok">全开</span>
+        </button>
 
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <span class="kpi-label">默认项目</span>
-          <span class="kpi-icon amber">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        <div class="nav-section-label">运行监控</div>
+        <button type="button" class="nav-item" data-tab="sessions" onclick="switchTab('sessions')">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="8" x2="17" y2="8"/><line x1="7" y1="12" x2="13" y2="12"/></svg>
+            <span>活跃 Session</span>
           </span>
-        </div>
-        <div class="kpi-value" id="stDefaultProj">-</div>
-        <div class="kpi-sub mono" id="stDefaultPath" title="点击复制路径" onclick="copyText(this.dataset.raw || '')">-</div>
-      </div>
+          <span id="navSessBadge" class="nav-badge">0</span>
+        </button>
 
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <span class="kpi-label">运行态概览</span>
-          <span class="kpi-icon slate">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <button type="button" class="nav-item" data-tab="processes" onclick="switchTab('processes')">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            <span>后台进程</span>
           </span>
-        </div>
-        <div class="kpi-value" id="stSessions">-</div>
-        <div class="kpi-sub" id="stProcs">-</div>
-      </div>
-    </div>
+          <span id="navProcBadge" class="nav-badge">0</span>
+        </button>
+      </nav>
 
-    <!-- Projects Section -->
-    <section class="section">
-      <div class="section-head">
-        <div class="section-title">
-          <h2>项目管理</h2>
-          <span id="projCountBadge" class="badge muted">0</span>
-          <span class="section-sub">变更自动持久化至 agent.json</span>
+      <div class="sidebar-foot">
+        <div class="sidebar-host">
+          <span class="dot ok"></span>
+          <span id="sideHost" class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">-</span>
         </div>
+        <button type="button" class="btn sm ghost" onclick="logout()">退出</button>
       </div>
-      <div class="section-body">
-        <form id="addProjForm" class="form-panel">
-          <div class="form-row">
-            <div class="field">
-              <label for="pName">项目名称 *</label>
-              <input id="pName" type="text" placeholder="例如 my-app" required />
+    </aside>
+
+    <!-- Right Workspace -->
+    <div class="main-col">
+      <header class="navbar">
+        <div class="navbar-inner">
+          <div class="page-head">
+            <button type="button" class="btn sm menu-btn" onclick="openSidebar()" aria-label="菜单">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+            </button>
+            <h1 id="pageTitle" class="page-title">系统总览</h1>
+          </div>
+          <div class="nav-right">
+            <button type="button" class="host-chip" onclick="copyText(location.origin)" title="复制节点地址">
+              <span class="dot ok"></span>
+              <span id="hdrName">agent</span>
+            </button>
+            <button type="button" class="btn sm" onclick="toggleTheme()">
+              <span class="theme-icon-slot"></span>
+              <span class="theme-label-slot"></span>
+            </button>
+            <button type="button" class="btn sm" id="refreshBtn" onclick="refreshAll(true)">
+              <svg id="refreshIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              刷新
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="container">
+        <!-- ══ View 1: Overview ══ -->
+        <div id="view-overview" class="view-panel active">
+          <div class="kpi-row">
+            <div class="kpi-card">
+              <div class="kpi-main">
+                <div class="kpi-label">主机节点</div>
+                <div class="kpi-value sm-text" id="stHost">-</div>
+                <div class="kpi-foot mono" id="stPlatform">-</div>
+              </div>
+              <div class="kpi-icon blue">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              </div>
             </div>
-            <div class="field">
-              <label for="pPath">项目目录绝对路径 *</label>
-              <input id="pPath" type="text" placeholder="例如 D:\work\my-app 或 /home/dev/my-app" required />
+
+            <div class="kpi-card">
+              <div class="kpi-main">
+                <div class="kpi-label">登记项目</div>
+                <div class="kpi-value num" id="kpiProjCount">0</div>
+                <div class="kpi-foot" id="kpiDefaultProj">-</div>
+              </div>
+              <div class="kpi-icon amber">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              </div>
             </div>
-            <div class="field">
-              <label for="pDesc">备注说明</label>
-              <input id="pDesc" type="text" placeholder="例如 前端仓库 / Go 后端服务" />
+
+            <div class="kpi-card">
+              <div class="kpi-main">
+                <div class="kpi-label">MCP 转发</div>
+                <div class="kpi-value num" id="kpiMCPCount">0</div>
+                <div class="kpi-foot" id="kpiMCPTools">0 工具</div>
+              </div>
+              <div class="kpi-icon purple">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+              </div>
             </div>
-            <div>
-              <button type="submit">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                添加项目
-              </button>
+
+            <div class="kpi-card">
+              <div class="kpi-main">
+                <div class="kpi-label">活跃会话 / 进程</div>
+                <div class="kpi-value num" id="kpiSessProc">0 / 0</div>
+                <div class="kpi-foot" id="kpiProcSub">运行中 0</div>
+              </div>
+              <div class="kpi-icon green">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+              </div>
             </div>
           </div>
-          <div class="check-row">
-            <label><input id="pSandbox" type="checkbox" /> 开启沙箱（严格限制仅访问该项目目录内）</label>
-            <label><input id="pDefault" type="checkbox" /> 设为默认项目</label>
+
+          <div class="overview-grid">
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">节点运行环境</h2>
+                <span class="tag blue" id="ovVersionTag">v-</span>
+              </div>
+              <div class="card-body flush">
+                <div class="kv-list">
+                  <div class="kv-row">
+                    <span class="kv-k">节点标识</span>
+                    <span class="kv-v" id="ovNodeName">-</span>
+                  </div>
+                  <div class="kv-row">
+                    <span class="kv-k">访问地址</span>
+                    <span class="kv-v">
+                      <span class="ellipsis mono" id="ovOrigin">-</span>
+                      <button type="button" class="op-link" onclick="copyText(location.origin)">复制</button>
+                    </span>
+                  </div>
+                  <div class="kv-row">
+                    <span class="kv-k">默认项目目录</span>
+                    <span class="kv-v">
+                      <span class="ellipsis mono" id="stDefaultPath" title="">-</span>
+                      <button type="button" class="op-link" onclick="copyText(document.getElementById('stDefaultPath').dataset.raw || '')">复制</button>
+                    </span>
+                  </div>
+                  <div class="kv-row">
+                    <span class="kv-k">默认 Shell</span>
+                    <span class="kv-v">
+                      <span class="ellipsis mono" id="stShell">-</span>
+                      <button type="button" class="op-link" id="stShellCopyBtn" onclick="copyText(document.getElementById('stShell').dataset.raw || '')">复制</button>
+                    </span>
+                  </div>
+                  <div class="kv-row">
+                    <span class="kv-k">沙箱模式</span>
+                    <span class="kv-v" id="ovSandbox">-</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">能力与策略</h2>
+              </div>
+              <div class="card-body flush">
+                <div class="status-list">
+                  <div class="status-row">
+                    <div class="status-row-left">
+                      <span id="ovScreenDot" class="dot"></span>
+                      <div>
+                        <div class="status-row-name">屏幕截图</div>
+                        <div id="ovScreenMeta" class="status-row-meta mono">-</div>
+                      </div>
+                    </div>
+                    <span id="ovScreenBadge" class="tag">-</span>
+                  </div>
+
+                  <div class="status-row">
+                    <div class="status-row-left">
+                      <span id="ovCUADot" class="dot"></span>
+                      <div>
+                        <div class="status-row-name">桌面自动化</div>
+                        <div id="ovCUAMeta" class="status-row-meta mono">-</div>
+                      </div>
+                    </div>
+                    <span id="ovCUABadge" class="tag">-</span>
+                  </div>
+
+                  <div class="status-row">
+                    <div class="status-row-left">
+                      <span id="ovMCPDot" class="dot"></span>
+                      <div>
+                        <div class="status-row-name">MCP 转发</div>
+                        <div id="ovMCPMeta" class="status-row-meta">-</div>
+                      </div>
+                    </div>
+                    <div class="status-row-right">
+                      <button type="button" class="op-link" onclick="switchTab('mcp')">管理</button>
+                    </div>
+                  </div>
+
+                  <div class="status-row">
+                    <div class="status-row-left">
+                      <span id="ovPermDot" class="dot ok"></span>
+                      <div>
+                        <div class="status-row-name">工具权限</div>
+                        <div id="ovPermMeta" class="status-row-meta">全部允许</div>
+                      </div>
+                    </div>
+                    <div class="status-row-right">
+                      <span id="ovPermBadge" class="tag green">全开</span>
+                      <button type="button" class="op-link" onclick="switchTab('permissions')">配置</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-        </form>
-        <div id="projectsWrap" class="table-wrap"></div>
-      </div>
-    </section>
 
-    <!-- Sessions Section -->
-    <section class="section">
-      <div class="section-head">
-        <div class="section-title">
-          <h2>活跃 Session</h2>
-          <span id="sessCountBadge" class="badge muted">0</span>
-          <span class="section-sub">独立 cwd、沙箱边界与后台进程表</span>
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">工具链环境</h2>
+                <span id="tcCountBadge" class="tag">0</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <div id="toolchainsWrap" class="chip-list"></div>
+            </div>
+          </div>
         </div>
-        <div class="actions">
-          <select id="newSessProj" style="width:auto;min-width:130px;"></select>
-          <input id="newSessLabel" type="text" placeholder="Session 标签（可选）" style="width:170px;" />
-          <button class="sm" onclick="createSession()">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            新建 Session
-          </button>
-        </div>
-      </div>
-      <div class="section-body">
-        <div id="sessionsWrap" class="table-wrap"></div>
-      </div>
-    </section>
 
-    <!-- Processes Section -->
-    <section class="section">
-      <div class="section-head">
-        <div class="section-title">
-          <h2>托管后台进程</h2>
-          <span id="procCountBadge" class="badge muted">0</span>
-          <span class="section-sub">覆盖全部项目与 Session 派生的长驻进程</span>
+        <!-- ══ View 2: Projects ══ -->
+        <div id="view-projects" class="view-panel">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">项目列表</h2>
+                <span id="projCountBadge" class="tag">0</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <form id="addProjForm" class="form-panel">
+                <div class="form-grid-proj">
+                  <div class="field">
+                    <label class="field-label" for="pName">项目名称 *</label>
+                    <input id="pName" type="text" placeholder="my-app" required />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="pPath">目录绝对路径 *</label>
+                    <input id="pPath" type="text" class="mono" placeholder="D:\work\my-app" required />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="pDesc">备注</label>
+                    <input id="pDesc" type="text" placeholder="可选" />
+                  </div>
+                  <div>
+                    <button type="submit" class="btn primary">添加项目</button>
+                  </div>
+                </div>
+                <div class="check-row">
+                  <label><input id="pSandbox" type="checkbox" /> 启用沙箱</label>
+                  <label><input id="pDefault" type="checkbox" /> 设为默认</label>
+                </div>
+              </form>
+              <div id="projectsWrap" class="table-scroll"></div>
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="section-body">
-        <div id="procsWrap" class="table-wrap"></div>
-      </div>
-    </section>
-  </main>
+
+        <!-- ══ View 3: MCP Forwarding ══ -->
+        <div id="view-mcp" class="view-panel">
+          <div class="stat-strip">
+            <div class="stat-cell">
+              <div class="stat-cell-lbl">服务总数</div>
+              <div class="stat-cell-val" id="mcpMetricTotal">0</div>
+            </div>
+            <div class="stat-cell">
+              <div class="stat-cell-lbl">已启用</div>
+              <div class="stat-cell-val" id="mcpMetricEnabled">0</div>
+            </div>
+            <div class="stat-cell">
+              <div class="stat-cell-lbl">运行中</div>
+              <div class="stat-cell-val" id="mcpMetricRunning">0</div>
+            </div>
+            <div class="stat-cell">
+              <div class="stat-cell-lbl">聚合工具数</div>
+              <div class="stat-cell-val" id="mcpMetricTools">0</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">MCP 服务列表</h2>
+                <span id="mcpCountBadge" class="tag">0</span>
+              </div>
+              <div class="btn-group">
+                <button type="button" class="btn sm" onclick="openMCPConnectModal('')">接入地址</button>
+                <button type="button" class="btn sm" onclick="openMCPImportModal()">导入 JSON</button>
+                <button type="button" class="btn primary sm" onclick="openMCPFormModal(null)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  新增服务
+                </button>
+              </div>
+            </div>
+            <div class="card-body flush">
+              <div id="mcpWrap" class="table-scroll"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ══ View 4: Tool Permissions ══ -->
+        <div id="view-permissions" class="view-panel">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">工具权限矩阵</h2>
+                <span id="permStatusBadge" class="tag green">全部允许</span>
+                <span id="permDirtyBadge" class="tag blue" style="display:none;">未保存</span>
+              </div>
+              <div class="btn-group">
+                <button type="button" class="btn sm" id="permResetBtn" onclick="resetPermissionsDraft()" style="display:none;">放弃更改</button>
+                <button type="button" class="btn primary sm" id="permSaveBtn" onclick="savePermissions()">保存配置</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div id="allPermBar" class="all-perm-bar active" onclick="toggleAllPermissions()">
+                <div class="all-perm-title">全权限放行</div>
+                <label class="switch" onclick="event.stopPropagation()">
+                  <input id="allPermSwitch" type="checkbox" checked onchange="setAllPermissions(this.checked)" />
+                  <span class="switch-track"></span>
+                </label>
+              </div>
+
+              <div class="perm-toolbar">
+                <div class="btn-group">
+                  <button type="button" class="btn sm" onclick="applyPermPreset('full')">全部允许</button>
+                  <button type="button" class="btn sm" onclick="applyPermPreset('readonly')">仅只读</button>
+                  <button type="button" class="btn sm" onclick="applyPermPreset('dev_safe')">开发模式</button>
+                  <button type="button" class="btn sm" onclick="applyPermPreset('no_desktop')">纯命令行</button>
+                </div>
+              </div>
+
+              <div id="permsWrap" class="perm-table"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ══ View 5: Sessions ══ -->
+        <div id="view-sessions" class="view-panel">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">活跃 Session</h2>
+                <span id="sessCountBadge" class="tag">0</span>
+              </div>
+              <div class="btn-group">
+                <select id="newSessProj" style="width:auto;min-width:136px;padding:6px 10px;"></select>
+                <input id="newSessLabel" type="text" placeholder="标签（可选）" style="width:160px;padding:6px 10px;" />
+                <button type="button" class="btn primary sm" onclick="createSession()">新建 Session</button>
+              </div>
+            </div>
+            <div class="card-body flush">
+              <div id="sessionsWrap" class="table-scroll"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ══ View 6: Processes ══ -->
+        <div id="view-processes" class="view-panel">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">托管后台进程</h2>
+                <span id="procCountBadge" class="tag">0</span>
+              </div>
+            </div>
+            <div class="card-body flush">
+              <div id="procsWrap" class="table-scroll"></div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
 </div>
 
-<!-- Edit Project Modal -->
-<div id="editModal" class="modal-bg" onclick="if(event.target===this)closeModal('editModal')">
-  <div class="modal" style="max-width:520px;">
+<!-- ══ Modal: Edit Project ══ -->
+<div id="editModal" class="modal-backdrop" onclick="if(event.target===this)closeModal('editModal')">
+  <div class="modal-dialog">
     <div class="modal-head">
-      <strong id="editTitle">编辑项目</strong>
-      <button class="secondary sm" onclick="closeModal('editModal')">关闭</button>
+      <h3 id="editTitle">编辑项目</h3>
+      <button type="button" class="modal-close" onclick="closeModal('editModal')">&times;</button>
     </div>
     <form id="editProjForm">
       <div class="modal-body">
         <input type="hidden" id="eName" />
-        <div class="field" style="margin-bottom:12px;">
-          <label for="ePath">项目目录绝对路径</label>
-          <input id="ePath" type="text" required />
+        <div class="field" style="margin-bottom:14px;">
+          <label class="field-label" for="ePath">目录绝对路径</label>
+          <input id="ePath" type="text" class="mono" required />
         </div>
-        <div class="field" style="margin-bottom:12px;">
-          <label for="eDesc">备注说明</label>
+        <div class="field" style="margin-bottom:14px;">
+          <label class="field-label" for="eDesc">备注</label>
           <input id="eDesc" type="text" />
         </div>
         <div class="check-row">
-          <label><input id="eSandbox" type="checkbox" /> 开启沙箱</label>
-          <label><input id="eDefault" type="checkbox" /> 设为默认项目</label>
+          <label><input id="eSandbox" type="checkbox" /> 启用沙箱</label>
+          <label><input id="eDefault" type="checkbox" /> 设为默认</label>
         </div>
       </div>
       <div class="modal-foot">
-        <button type="button" class="secondary sm" onclick="closeModal('editModal')">取消</button>
-        <button type="submit" class="sm">保存修改</button>
+        <button type="button" class="btn sm" onclick="closeModal('editModal')">取消</button>
+        <button type="submit" class="btn primary sm">保存</button>
       </div>
     </form>
   </div>
 </div>
 
-<!-- Process Logs Modal -->
-<div id="logsModal" class="modal-bg" onclick="if(event.target===this)closeModal('logsModal')">
-  <div class="modal">
+<!-- ══ Modal: Process Logs ══ -->
+<div id="logsModal" class="modal-backdrop" onclick="if(event.target===this)closeModal('logsModal')">
+  <div class="modal-dialog lg">
     <div class="modal-head">
-      <strong id="logsTitle">进程日志</strong>
-      <div class="actions">
-        <button class="secondary sm" onclick="reloadCurrentLogs()">刷新日志</button>
-        <button class="secondary sm" onclick="copyText(document.getElementById('logsContent').textContent)">复制</button>
-        <button class="secondary sm" onclick="closeModal('logsModal')">关闭</button>
+      <h3 id="logsTitle">进程日志</h3>
+      <div class="btn-group">
+        <button type="button" class="btn sm" onclick="reloadCurrentLogs()">刷新</button>
+        <button type="button" class="btn sm" onclick="copyText(document.getElementById('logsContent').textContent)">复制</button>
+        <button type="button" class="modal-close" onclick="closeModal('logsModal')">&times;</button>
       </div>
     </div>
     <div class="modal-body">
-      <pre id="logsContent" class="logs"></pre>
+      <pre id="logsContent" class="code-box" style="max-height:58vh;"></pre>
+    </div>
+  </div>
+</div>
+
+<!-- ══ Modal: Add / Edit MCP Server ══ -->
+<div id="mcpFormModal" class="modal-backdrop" onclick="if(event.target===this)closeModal('mcpFormModal')">
+  <div class="modal-dialog">
+    <div class="modal-head">
+      <h3 id="mcpFormTitle">新增 MCP 服务</h3>
+      <button type="button" class="modal-close" onclick="closeModal('mcpFormModal')">&times;</button>
+    </div>
+    <form id="mcpForm">
+      <div class="modal-body">
+        <input type="hidden" id="mEditMode" value="add" />
+        <div class="grid-2" style="margin-bottom:14px;">
+          <div class="field">
+            <label class="field-label" for="mName">服务名称 *</label>
+            <input id="mName" type="text" class="mono" placeholder="postgres" required />
+          </div>
+          <div class="field">
+            <label class="field-label">传输类型</label>
+            <div class="segmented">
+              <button type="button" id="segStdio" class="seg-btn active" onclick="setMCPTransport('stdio')">Stdio</button>
+              <button type="button" id="segHTTP" class="seg-btn" onclick="setMCPTransport('http')">HTTP</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="mStdioFields">
+          <div class="grid-2" style="margin-bottom:14px;">
+            <div class="field">
+              <label class="field-label" for="mCommand">Command *</label>
+              <input id="mCommand" type="text" class="mono" placeholder="npx" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="mCwd">工作目录</label>
+              <input id="mCwd" type="text" class="mono" placeholder="可选" />
+            </div>
+          </div>
+          <div class="field" style="margin-bottom:14px;">
+            <label class="field-label" for="mArgs">Args（每行一项或 JSON 数组）</label>
+            <textarea id="mArgs" rows="3" placeholder="-y&#10;@modelcontextprotocol/server-filesystem&#10;/data"></textarea>
+          </div>
+          <div class="field" style="margin-bottom:14px;">
+            <label class="field-label" for="mEnv">环境变量（KEY=VALUE）</label>
+            <textarea id="mEnv" rows="2" placeholder="可选"></textarea>
+          </div>
+        </div>
+
+        <div id="mHTTPFields" style="display:none;">
+          <div class="field" style="margin-bottom:14px;">
+            <label class="field-label" for="mURL">Endpoint URL *</label>
+            <input id="mURL" type="text" class="mono" placeholder="http://127.0.0.1:8080/mcp" />
+          </div>
+          <div class="field" style="margin-bottom:14px;">
+            <label class="field-label" for="mHeaders">Headers（Key: Value）</label>
+            <textarea id="mHeaders" rows="2" placeholder="Authorization: Bearer ..."></textarea>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:14px;">
+          <div class="field">
+            <label class="field-label" for="mPrefix">工具前缀</label>
+            <input id="mPrefix" type="text" class="mono" placeholder="默认 remote_mcp_<name>_" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="mTimeout">超时（秒）</label>
+            <input id="mTimeout" type="number" min="5" max="600" placeholder="60" />
+          </div>
+        </div>
+
+        <div class="field" style="margin-bottom:8px;">
+          <label class="field-label" for="mDesc">备注</label>
+          <input id="mDesc" type="text" placeholder="可选" />
+        </div>
+
+        <div class="check-row">
+          <label><input id="mEnabled" type="checkbox" checked /> 启用服务</label>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn sm" onclick="closeModal('mcpFormModal')">取消</button>
+        <button type="submit" class="btn primary sm">保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ══ Modal: Import mcpServers JSON ══ -->
+<div id="mcpImportModal" class="modal-backdrop" onclick="if(event.target===this)closeModal('mcpImportModal')">
+  <div class="modal-dialog">
+    <div class="modal-head">
+      <h3>导入 MCP 配置</h3>
+      <button type="button" class="modal-close" onclick="closeModal('mcpImportModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label class="field-label" for="mcpImportText">mcpServers JSON</label>
+        <textarea id="mcpImportText" rows="10" placeholder='{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
+    }
+  }
+}'></textarea>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn sm" onclick="closeModal('mcpImportModal')">取消</button>
+      <button type="button" class="btn primary sm" onclick="submitMCPImport()">导入</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ Modal: MCP Tools & Tester ══ -->
+<div id="mcpToolsModal" class="modal-backdrop" onclick="if(event.target===this)closeModal('mcpToolsModal')">
+  <div class="modal-dialog lg">
+    <div class="modal-head">
+      <h3 id="mcpToolsTitle">工具列表</h3>
+      <div class="btn-group">
+        <button type="button" class="btn sm" id="mcpRetestBtn" onclick="retestCurrentMCP()">重新探测</button>
+        <button type="button" class="modal-close" onclick="closeModal('mcpToolsModal')">&times;</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div id="mcpToolsStatus" style="margin-bottom:12px;"></div>
+      <div id="mcpToolsList" class="mcp-tool-list"></div>
+      <div id="mcpCallBox" style="display:none;border-top:1px solid var(--border);padding-top:14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;">
+          <strong style="font-size:13px;">调试：<code id="mcpCallToolName" class="mono"></code></strong>
+          <button type="button" class="btn primary sm" id="mcpRunCallBtn" onclick="runMCPToolTest()">调用</button>
+        </div>
+        <div class="field" style="margin-bottom:10px;">
+          <textarea id="mcpCallArgs" rows="3">{}</textarea>
+        </div>
+        <pre id="mcpCallOut" class="code-box" style="display:none;max-height:220px;"></pre>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ Modal: MCP Connect Info ══ -->
+<div id="mcpConnectModal" class="modal-backdrop" onclick="if(event.target===this)closeModal('mcpConnectModal')">
+  <div class="modal-dialog">
+    <div class="modal-head">
+      <h3 id="mcpConnectTitle">接入地址</h3>
+      <button type="button" class="modal-close" onclick="closeModal('mcpConnectModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="field" style="margin-bottom:14px;">
+        <label class="field-label">HTTP Endpoint</label>
+        <div style="display:flex;gap:8px;">
+          <input id="mcpEndpointURL" type="text" class="mono" readonly />
+          <button type="button" class="btn sm" onclick="copyText(document.getElementById('mcpEndpointURL').value)">复制</button>
+        </div>
+      </div>
+      <div class="field">
+        <label class="field-label">客户端配置</label>
+        <pre id="mcpConnectJSON" class="code-box"></pre>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn sm" onclick="copyText(document.getElementById('mcpConnectJSON').textContent)">复制 JSON</button>
+      <button type="button" class="btn primary sm" onclick="closeModal('mcpConnectModal')">关闭</button>
     </div>
   </div>
 </div>
@@ -893,43 +1493,87 @@ pre.logs {
 <script>
 const STORAGE_KEY = 'remkit_admin_token';
 const THEME_KEY = 'remkit_theme';
+const TAB_KEY = 'remkit_active_tab';
+const TAB_TITLES = {
+  overview:    '系统总览',
+  projects:    '项目管理',
+  mcp:         'MCP 转发',
+  permissions: '权限控制',
+  sessions:    '活跃 Session',
+  processes:   '后台进程',
+};
+
+let activeTab = 'overview';
 let currentState = null;
 let currentLogTarget = null;
+let currentMCPServers = [];
+let currentMCPTransport = 'stdio';
+let currentMCPInspectName = '';
+let currentMCPSelectedTool = '';
 
-const ICON_SUN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>';
-const ICON_MOON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+let permCatalog = null;
+let permDraft = { disabled_groups: [], disabled_tools: [] };
+let permSavedSnapshot = '{"disabled_groups":[],"disabled_tools":[]}';
+
+const ICON_SUN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>';
+const ICON_MOON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+const ICON_CHECK = '<svg class="op-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
 
 function syncThemeUI() {
-  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
-  const nextIsLight = cur === 'dark';
-  document.querySelectorAll('.theme-icon-slot').forEach(el => {
-    el.innerHTML = nextIsLight ? ICON_SUN : ICON_MOON;
-  });
-  document.querySelectorAll('.theme-label-slot').forEach(el => {
-    el.textContent = nextIsLight ? '亮色' : '暗色';
-  });
+  const isDark = (document.documentElement.getAttribute('data-theme') || 'light') === 'dark';
+  document.querySelectorAll('.theme-icon-slot').forEach(el => { el.innerHTML = isDark ? ICON_SUN : ICON_MOON; });
+  document.querySelectorAll('.theme-label-slot').forEach(el => { el.textContent = isDark ? '亮色' : '暗色'; });
 }
-
 function toggleTheme() {
-  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
-  const next = cur === 'dark' ? 'light' : 'dark';
+  const next = (document.documentElement.getAttribute('data-theme') || 'light') === 'dark' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', next);
   localStorage.setItem(THEME_KEY, next);
   syncThemeUI();
 }
-
 function togglePw() {
   const inp = document.getElementById('tokenInput');
   inp.type = inp.type === 'password' ? 'text' : 'password';
 }
 
+function openSidebar() {
+  document.getElementById('sidebar').classList.add('open');
+  document.getElementById('sidebarBackdrop').classList.add('open');
+}
+function closeSidebar() {
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('sidebarBackdrop').classList.remove('open');
+}
+function switchTab(tab, skipHash) {
+  if (!TAB_TITLES[tab]) tab = 'overview';
+  activeTab = tab;
+  try { localStorage.setItem(TAB_KEY, tab); } catch (_) {}
+  if (!skipHash && location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
+  document.querySelectorAll('.nav-item[data-tab]').forEach(el => {
+    el.classList.toggle('active', el.dataset.tab === tab);
+  });
+  document.querySelectorAll('.view-panel').forEach(el => {
+    el.classList.toggle('active', el.id === 'view-' + tab);
+  });
+  document.getElementById('pageTitle').textContent = TAB_TITLES[tab];
+  closeSidebar();
+}
+function resolveInitialTab() {
+  const h = (location.hash || '').replace(/^#/, '').trim();
+  if (TAB_TITLES[h]) return h;
+  try {
+    const saved = localStorage.getItem(TAB_KEY);
+    if (TAB_TITLES[saved]) return saved;
+  } catch (_) {}
+  return 'overview';
+}
+window.addEventListener('hashchange', () => {
+  const h = (location.hash || '').replace(/^#/, '').trim();
+  if (TAB_TITLES[h] && h !== activeTab) switchTab(h, true);
+});
+
 function getToken() { return sessionStorage.getItem(STORAGE_KEY) || ''; }
 function setToken(t) { sessionStorage.setItem(STORAGE_KEY, t); }
-function logout() {
-  sessionStorage.removeItem(STORAGE_KEY);
-  showLogin('');
-}
-
+function logout() { sessionStorage.removeItem(STORAGE_KEY); showLogin(''); }
 function showLogin(errMsg) {
   document.getElementById('appView').style.display = 'none';
   document.getElementById('loginView').style.display = 'flex';
@@ -944,16 +1588,16 @@ function toast(msg, isErr) {
   item.className = 'toast-item ' + (isErr ? 'err' : 'ok');
   item.innerHTML = isErr
     ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg><span>' + esc(msg) + '</span>'
-    : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--ok-dot)" stroke-width="2.4"><polyline points="20 6 9 17 4 12"/></svg><span>' + esc(msg) + '</span>';
+    : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.4"><polyline points="20 6 9 17 4 12"/></svg><span>' + esc(msg) + '</span>';
   stack.appendChild(item);
-  setTimeout(() => { item.style.opacity = '0'; setTimeout(() => item.remove(), 200); }, 3400);
+  setTimeout(() => { item.style.opacity = '0'; setTimeout(() => item.remove(), 200); }, 3200);
 }
 
 async function copyText(text) {
   if (!text) return;
   try {
     await navigator.clipboard.writeText(text);
-    toast('已复制到剪贴板');
+    toast('已复制');
   } catch (_) {
     const ta = document.createElement('textarea');
     ta.value = text;
@@ -961,7 +1605,7 @@ async function copyText(text) {
     ta.select();
     document.execCommand('copy');
     ta.remove();
-    toast('已复制到剪贴板');
+    toast('已复制');
   }
 }
 
@@ -970,13 +1614,10 @@ function esc(s) {
 }
 
 async function api(method, path, body) {
-  const opts = {
-    method,
-    headers: { 'Authorization': 'Bearer ' + getToken() }
-  };
+  const opts = { method, headers: { 'Authorization': 'Bearer ' + getToken() } };
   if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json';
-    opts.body = JSON.stringify(body);
+    opts.body = typeof body === 'string' ? body : JSON.stringify(body);
   }
   const resp = await fetch('/api/v1/admin' + path, opts);
   const text = await resp.text();
@@ -984,10 +1625,12 @@ async function api(method, path, body) {
   try { data = text ? JSON.parse(text) : null; } catch (_) {}
   if (resp.status === 401) {
     logout();
-    throw new Error('Token 无效或已过期，请重新登录');
+    throw new Error('Token 无效或已过期');
   }
   if (!resp.ok) {
-    throw new Error((data && (data.error || data.message)) || text || ('HTTP ' + resp.status));
+    const err = new Error((data && (data.error || data.message)) || text || ('HTTP ' + resp.status));
+    err.data = data;
+    throw err;
   }
   return data;
 }
@@ -1002,11 +1645,8 @@ async function refreshAll(showSpin) {
     document.getElementById('appView').style.display = 'block';
     render(data);
   } catch (e) {
-    if (document.getElementById('appView').style.display === 'block') {
-      toast(e.message, true);
-    } else {
-      showLogin(e.message);
-    }
+    if (document.getElementById('appView').style.display === 'block') toast(e.message, true);
+    else showLogin(e.message);
   } finally {
     if (icon) setTimeout(() => icon.classList.remove('spin'), 260);
   }
@@ -1014,144 +1654,660 @@ async function refreshAll(showSpin) {
 
 function render(data) {
   const info = data.info || {};
-  document.getElementById('hdrName').textContent = info.name || info.hostname || 'agent';
-  document.getElementById('hdrVer').textContent = 'v' + (info.version || '');
-
-  document.getElementById('stHost').textContent = info.hostname || '-';
-  document.getElementById('stPlatform').textContent = `${info.os || '-'} / ${info.arch || '-'} · ${info.num_cpu || 0} CPUs`;
-
-  document.getElementById('stShell').textContent = (info.default_shell || '-') + (info.bash_bundled ? ' (bundled)' : '');
-  const shellEl = document.getElementById('stShellPath');
-  shellEl.textContent = info.bash_path || '系统默认 Shell';
-  shellEl.dataset.raw = info.bash_path || '';
-  shellEl.title = (info.bash_path || '') + ' (点击复制)';
-
-  document.getElementById('stDefaultProj').textContent = info.default_project || '-';
-  const pathEl = document.getElementById('stDefaultPath');
-  pathEl.textContent = info.project || '-';
-  pathEl.dataset.raw = info.project || '';
-  pathEl.title = (info.project || '') + ' (点击复制)';
-
   const projects = (data.projects && data.projects.projects) || [];
   const sessions = (data.sessions && data.sessions.sessions) || [];
   const procs = data.processes || [];
+  const mcpList = data.mcp || [];
   const running = procs.filter(p => p.status === 'running').length;
+  const mcpEnabled = mcpList.filter(s => s.config && s.config.enabled).length;
+  const mcpTools = mcpList.reduce((acc, s) => acc + (s.tool_count || 0), 0);
 
-  document.getElementById('stSessions').textContent = `${sessions.length} 活跃 Session`;
-  document.getElementById('stProcs').textContent = `${running} 运行中进程 / 共 ${procs.length} 个托管进程`;
+  // Header & Sidebar
+  document.getElementById('hdrName').textContent = info.name || info.hostname || 'agent';
+  document.getElementById('hdrVer').textContent = 'v' + (info.version || '');
+  document.getElementById('sideHost').textContent = info.hostname || '-';
+  document.getElementById('sideHost').title = info.hostname || '';
 
+  // Overview KPIs
+  document.getElementById('stHost').textContent = info.hostname || '-';
+  document.getElementById('stPlatform').textContent = `${info.os || '-'}/${info.arch || '-'} · ${info.num_cpu || 0} CPUs`;
+  document.getElementById('kpiProjCount').textContent = projects.length;
+  document.getElementById('kpiDefaultProj').textContent = info.default_project ? ('默认：' + info.default_project) : '-';
+  document.getElementById('kpiMCPCount').textContent = `${mcpEnabled} / ${mcpList.length}`;
+  document.getElementById('kpiMCPTools').textContent = `${mcpTools} 工具`;
+  document.getElementById('kpiSessProc').textContent = `${sessions.length} / ${procs.length}`;
+  document.getElementById('kpiProcSub').textContent = `运行中进程 ${running}`;
+
+  // Overview Runtime KV
+  document.getElementById('ovVersionTag').textContent = 'v' + (info.version || '');
+  document.getElementById('ovNodeName').textContent = info.name || info.hostname || '-';
+  document.getElementById('ovOrigin').textContent = location.origin;
+  const pathEl = document.getElementById('stDefaultPath');
+  pathEl.textContent = info.project || '-';
+  pathEl.title = info.project || '';
+  pathEl.dataset.raw = info.project || '';
+
+  const shEl = document.getElementById('stShell');
+  shEl.textContent = info.bash_path ? `${info.default_shell} (${info.bash_path})` : (info.default_shell || '-');
+  shEl.title = info.bash_path || info.default_shell || '';
+  shEl.dataset.raw = info.bash_path || info.default_shell || '';
+  document.getElementById('stShellCopyBtn').style.display = info.bash_path ? 'inline-block' : 'none';
+  document.getElementById('ovSandbox').innerHTML = info.sandbox ? '<span class="tag warn">已启用</span>' : '<span class="tag">关闭</span>';
+
+  // Overview Capabilities
+  const sc = info.screen || {};
+  const scDot = document.getElementById('ovScreenDot');
+  const scBadge = document.getElementById('ovScreenBadge');
+  const scMeta = document.getElementById('ovScreenMeta');
+  if (sc.enabled === false) {
+    scDot.className = 'dot'; scBadge.className = 'tag'; scBadge.textContent = '已禁用'; scMeta.textContent = '--no-screen';
+  } else if (sc.available) {
+    scDot.className = 'dot ok'; scBadge.className = 'tag green'; scBadge.textContent = '可用'; scMeta.textContent = sc.backend || 'native';
+  } else {
+    scDot.className = 'dot warn'; scBadge.className = 'tag warn'; scBadge.textContent = '不可用'; scMeta.textContent = sc.reason || '-';
+  }
+
+  const cua = info.cua || {};
+  const cuaDot = document.getElementById('ovCUADot');
+  const cuaBadge = document.getElementById('ovCUABadge');
+  const cuaMeta = document.getElementById('ovCUAMeta');
+  if (cua.enabled === false) {
+    cuaDot.className = 'dot'; cuaBadge.className = 'tag'; cuaBadge.textContent = '已禁用'; cuaMeta.textContent = '--no-cua';
+  } else if (cua.available) {
+    cuaDot.className = 'dot ok'; cuaBadge.className = 'tag green'; cuaBadge.textContent = cua.version ? ('v' + cua.version) : '可用';
+    cuaMeta.textContent = (cua.provider || 'open-computer-use') + (cua.bundled ? ' · bundled' : '');
+  } else {
+    cuaDot.className = 'dot'; cuaBadge.className = 'tag'; cuaBadge.textContent = '未安装'; cuaMeta.textContent = 'open-computer-use';
+  }
+
+  const mcpDot = document.getElementById('ovMCPDot');
+  mcpDot.className = 'dot' + (mcpEnabled > 0 ? ' ok' : '');
+  document.getElementById('ovMCPMeta').textContent = mcpList.length ? `${mcpEnabled} 启用 · ${mcpTools} 工具` : '未配置';
+
+  // Nav badges
   document.getElementById('projCountBadge').textContent = projects.length;
   document.getElementById('sessCountBadge').textContent = sessions.length;
   document.getElementById('procCountBadge').textContent = procs.length;
+  document.getElementById('navProjBadge').textContent = projects.length;
+  document.getElementById('navSessBadge').textContent = sessions.length;
+  document.getElementById('navProcBadge').textContent = running > 0 ? `${running}/${procs.length}` : String(procs.length);
+  document.getElementById('navProcBadge').className = 'nav-badge' + (running > 0 ? ' ok' : '');
 
-  // Session project selector
-  const sel = document.getElementById('newSessProj');
-  const prevSel = sel.value;
-  sel.innerHTML = projects.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('');
-  if (prevSel && projects.some(p => p.name === prevSel)) {
-    sel.value = prevSel;
-  } else {
-    const def = projects.find(p => p.is_default);
-    if (def) sel.value = def.name;
-  }
+  // Toolchains
+  const tcEntries = Object.entries(info.toolchains || {}).sort((a, b) => a[0].localeCompare(b[0]));
+  document.getElementById('tcCountBadge').textContent = tcEntries.length;
+  document.getElementById('toolchainsWrap').innerHTML = tcEntries.length
+    ? tcEntries.map(([k, v]) => `<span class="chip" title="${esc(v)}" onclick="copyText(${JSON.stringify(v).replace(/"/g, '&quot;')})">${esc(k)}</span>`).join('')
+    : '<span style="font-size:13px;color:var(--text-muted);">-</span>';
 
-  // Projects table
+  renderProjects(projects);
+  renderMCPList(mcpList);
+  if (data.permissions) loadPermissionsFromServer(data.permissions);
+  renderSessions(projects, sessions);
+  renderProcs(procs);
+}
+
+/* ── Projects ── */
+function renderProjects(projects) {
   if (!projects.length) {
-    document.getElementById('projectsWrap').innerHTML = `
-      <div class="empty">
-        <div class="empty-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></div>
-        <div>暂无登记项目，可在上方表单添加</div>
-      </div>`;
-  } else {
-    document.getElementById('projectsWrap').innerHTML = `
-      <table>
-        <thead><tr><th>名称</th><th>项目目录</th><th>模式</th><th>备注</th><th style="width:240px;">操作</th></tr></thead>
-        <tbody>
-          ${projects.map(p => `
-            <tr>
-              <td>
-                <div style="display:flex;align-items:center;gap:7px;">
-                  <strong>${esc(p.name)}</strong>
-                  ${p.is_default ? '<span class="badge ok">默认</span>' : ''}
-                </div>
-              </td>
-              <td>
-                <div class="path-cell">
-                  <span class="path-text" title="${esc(p.path)}">${esc(p.path)}</span>
-                  <button type="button" class="copy-mini" onclick="copyText(${JSON.stringify(p.path).replace(/"/g, '&quot;')})" title="复制路径">复制</button>
-                </div>
-              </td>
-              <td>${p.sandbox ? '<span class="badge warn">Sandbox</span>' : '<span class="badge muted">常规</span>'}</td>
-              <td style="color:var(--muted);">${esc(p.description || '-')}</td>
-              <td>
-                <div class="actions">
-                  ${p.is_default ? '' : `<button class="secondary sm" onclick="setDefault('${esc(p.name)}')">设为默认</button>`}
-                  <button class="secondary sm" onclick="quickSession('${esc(p.name)}')">建 Session</button>
-                  <button class="secondary sm" onclick="openEdit('${esc(p.name)}')">编辑</button>
-                  <button class="danger sm" onclick="removeProject('${esc(p.name)}')">删除</button>
-                </div>
-              </td>
-            </tr>`).join('')}
-        </tbody>
-      </table>`;
+    document.getElementById('projectsWrap').innerHTML = '<div class="empty-cell">暂无项目</div>';
+    return;
+  }
+  document.getElementById('projectsWrap').innerHTML = `
+    <table class="data-table">
+      <thead><tr><th>名称</th><th>目录路径</th><th>模式</th><th>备注</th><th style="width:230px;">操作</th></tr></thead>
+      <tbody>
+        ${projects.map(p => `
+          <tr>
+            <td><strong>${esc(p.name)}</strong>${p.is_default ? ' <span class="tag green">默认</span>' : ''}</td>
+            <td>
+              <span class="path-pill" title="${esc(p.path)}">${esc(p.path)}</span>
+              <button type="button" class="op-link" onclick="copyText(${JSON.stringify(p.path).replace(/"/g, '&quot;')})">复制</button>
+            </td>
+            <td>${p.sandbox ? '<span class="tag warn">Sandbox</span>' : '<span class="tag">常规</span>'}</td>
+            <td style="color:var(--text-muted);">${esc(p.description || '-')}</td>
+            <td>
+              <div class="row-ops">
+                ${p.is_default ? '' : `<button type="button" class="op-link" onclick="setDefault('${esc(p.name)}')">设默认</button>`}
+                <button type="button" class="op-link" onclick="quickSession('${esc(p.name)}')">建会话</button>
+                <button type="button" class="op-link" onclick="openEdit('${esc(p.name)}')">编辑</button>
+                <button type="button" class="op-link danger" onclick="removeProject('${esc(p.name)}')">删除</button>
+              </div>
+            </td>
+          </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+/* ── MCP Forwarding ── */
+function renderMCPList(servers) {
+  currentMCPServers = servers || [];
+  const total = currentMCPServers.length;
+  const enabled = currentMCPServers.filter(s => s.config && s.config.enabled).length;
+  const running = currentMCPServers.filter(s => s.running).length;
+  const totalTools = currentMCPServers.reduce((acc, s) => acc + (s.tool_count || 0), 0);
+
+  document.getElementById('mcpCountBadge').textContent = total;
+  document.getElementById('navMCPBadge').textContent = total;
+  document.getElementById('navMCPBadge').className = 'nav-badge' + (enabled > 0 ? ' ok' : '');
+  document.getElementById('mcpMetricTotal').textContent = total;
+  document.getElementById('mcpMetricEnabled').textContent = enabled;
+  document.getElementById('mcpMetricRunning').textContent = running;
+  document.getElementById('mcpMetricTools').textContent = totalTools;
+
+  if (!total) {
+    document.getElementById('mcpWrap').innerHTML = `
+      <table class="data-table"><tbody><tr><td class="empty-cell">
+        <div style="margin-bottom:12px;">暂无 MCP 转发服务</div>
+        <button type="button" class="btn primary sm" onclick="openMCPFormModal(null)">新增服务</button>
+      </td></tr></tbody></table>`;
+    return;
   }
 
-  // Sessions table
-  if (!sessions.length) {
-    document.getElementById('sessionsWrap').innerHTML = `
-      <div class="empty">
-        <div class="empty-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="8" x2="17" y2="8"/><line x1="7" y1="12" x2="13" y2="12"/></svg></div>
-        <div>当前无活跃 Session — 客户端可直接按项目名调用，或点击右上角新建强隔离 Session</div>
-      </div>`;
-  } else {
-    document.getElementById('sessionsWrap').innerHTML = `
-      <table>
-        <thead><tr><th>Session ID</th><th>绑定项目</th><th>当前工作目录</th><th>标签</th><th>运行中进程</th><th style="width:120px;">操作</th></tr></thead>
-        <tbody>
-          ${sessions.map(s => `
+  document.getElementById('mcpWrap').innerHTML = `
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>名称</th>
+          <th>类型</th>
+          <th>目标配置</th>
+          <th>状态</th>
+          <th>工具</th>
+          <th>启用</th>
+          <th style="width:260px;">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${currentMCPServers.map(s => {
+          const cfg = s.config || {};
+          const isHTTP = cfg.transport === 'http';
+          const target = isHTTP
+            ? (cfg.url || '-')
+            : [cfg.command || ''].concat(cfg.args || []).join(' ').trim();
+          let stHTML = '';
+          if (!cfg.enabled) stHTML = '<span class="status-inline muted"><span class="dot"></span>已停用</span>';
+          else if (s.last_error) stHTML = `<span class="status-inline err" title="${esc(s.last_error)}"><span class="dot err"></span>异常</span>`;
+          else if (s.running) stHTML = '<span class="status-inline ok"><span class="dot ok"></span>运行中</span>';
+          else stHTML = '<span class="status-inline muted"><span class="dot"></span>待机</span>';
+          return `
             <tr>
-              <td class="mono"><strong>${esc(s.id)}</strong></td>
-              <td>${esc(s.project)} ${s.sandbox ? '<span class="badge warn">Sandbox</span>' : ''}</td>
-              <td><span class="path-text" title="${esc(s.cwd)}">${esc(s.cwd)}</span></td>
-              <td style="color:var(--muted);">${esc(s.label || '-')}</td>
-              <td><span class="badge ${s.proc_count > 0 ? 'ok' : 'muted'}">${s.proc_count || 0}</span></td>
-              <td><button class="danger sm" onclick="closeSession('${esc(s.id)}')">关闭 Session</button></td>
-            </tr>`).join('')}
-        </tbody>
-      </table>`;
-  }
-
-  // Processes table
-  if (!procs.length) {
-    document.getElementById('procsWrap').innerHTML = `
-      <div class="empty">
-        <div class="empty-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div>
-        <div>暂无托管后台进程 — 通过 <code>remkit proc start</code> 或 MCP <code>remote_proc_start</code> 启动后将在此实时显示</div>
-      </div>`;
-  } else {
-    document.getElementById('procsWrap').innerHTML = `
-      <table>
-        <thead><tr><th>ID</th><th>作用域</th><th>PID</th><th>状态</th><th>命令</th><th style="width:150px;">操作</th></tr></thead>
-        <tbody>
-          ${procs.map(p => `
-            <tr>
-              <td class="mono"><strong>${esc(p.id)}</strong></td>
-              <td class="mono">${esc(p.scope || '-')}</td>
-              <td class="mono">${p.pid}</td>
-              <td><span class="badge ${p.status === 'running' ? 'ok' : (p.exit_code === 0 ? 'muted' : 'danger')}">${esc(p.status)}${p.status !== 'running' ? ' (' + p.exit_code + ')' : ''}</span></td>
-              <td class="mono">${esc(p.command)}</td>
               <td>
-                <div class="actions">
-                  <button class="secondary sm" onclick="viewLogs('${esc(p.scope)}','${esc(p.id)}')">日志</button>
-                  ${p.status === 'running' ? `<button class="danger sm" onclick="killProc('${esc(p.scope)}','${esc(p.id)}')">终止</button>` : ''}
+                <strong>${esc(cfg.name)}</strong>
+                ${cfg.description ? `<div class="cell-sub">${esc(cfg.description)}</div>` : ''}
+              </td>
+              <td>${isHTTP ? '<span class="tag purple">HTTP</span>' : '<span class="tag blue">Stdio</span>'}</td>
+              <td><span class="path-pill" title="${esc(target)}">${esc(target)}</span></td>
+              <td>${stHTML}</td>
+              <td class="num">${s.tool_count || 0}</td>
+              <td>
+                <label class="switch">
+                  <input type="checkbox" ${cfg.enabled ? 'checked' : ''} onchange="toggleMCPEnabled('${esc(cfg.name)}', this.checked)" />
+                  <span class="switch-track"></span>
+                </label>
+              </td>
+              <td>
+                <div class="row-ops">
+                  <button type="button" class="op-link" onclick="inspectMCPTools('${esc(cfg.name)}')">工具</button>
+                  <button type="button" class="op-link" onclick="openMCPConnectModal('${esc(cfg.name)}')">接入</button>
+                  <button type="button" class="op-link" onclick="restartMCP('${esc(cfg.name)}')">重启</button>
+                  <button type="button" class="op-link" onclick="openMCPFormModal('${esc(cfg.name)}')">编辑</button>
+                  <button type="button" class="op-link danger" onclick="removeMCP('${esc(cfg.name)}')">删除</button>
                 </div>
               </td>
-            </tr>`).join('')}
-        </tbody>
-      </table>`;
+            </tr>`;
+        }).join('')}
+      </tbody>
+    </table>`;
+}
+
+function setMCPTransport(t) {
+  currentMCPTransport = (t === 'http') ? 'http' : 'stdio';
+  document.getElementById('segStdio').classList.toggle('active', currentMCPTransport === 'stdio');
+  document.getElementById('segHTTP').classList.toggle('active', currentMCPTransport === 'http');
+  document.getElementById('mStdioFields').style.display = currentMCPTransport === 'stdio' ? 'block' : 'none';
+  document.getElementById('mHTTPFields').style.display = currentMCPTransport === 'http' ? 'block' : 'none';
+}
+
+function openMCPFormModal(editName) {
+  document.getElementById('mcpForm').reset();
+  if (!editName) {
+    document.getElementById('mEditMode').value = 'add';
+    document.getElementById('mcpFormTitle').textContent = '新增 MCP 服务';
+    document.getElementById('mName').readOnly = false;
+    document.getElementById('mEnabled').checked = true;
+    setMCPTransport('stdio');
+  } else {
+    const item = currentMCPServers.find(s => s.config && s.config.name === editName);
+    if (!item) return;
+    const cfg = item.config;
+    document.getElementById('mEditMode').value = 'edit';
+    document.getElementById('mcpFormTitle').textContent = '编辑服务：' + cfg.name;
+    document.getElementById('mName').value = cfg.name;
+    document.getElementById('mName').readOnly = true;
+    setMCPTransport(cfg.transport || 'stdio');
+    document.getElementById('mCommand').value = cfg.command || '';
+    document.getElementById('mCwd').value = cfg.cwd || '';
+    document.getElementById('mArgs').value = (cfg.args || []).join('\n');
+    document.getElementById('mEnv').value = Object.entries(cfg.env || {}).map(([k, v]) => `${k}=${v}`).join('\n');
+    document.getElementById('mURL').value = cfg.url || '';
+    document.getElementById('mHeaders').value = Object.entries(cfg.headers || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
+    document.getElementById('mPrefix').value = cfg.tool_prefix || '';
+    document.getElementById('mTimeout').value = cfg.timeout_sec || '';
+    document.getElementById('mDesc').value = cfg.description || '';
+    document.getElementById('mEnabled').checked = !!cfg.enabled;
+  }
+  document.getElementById('mcpFormModal').classList.add('open');
+}
+
+function parseArgsInput(raw) {
+  const s = (raw || '').trim();
+  if (!s) return [];
+  if (s.startsWith('[')) {
+    const parsed = JSON.parse(s);
+    if (!Array.isArray(parsed)) throw new Error('Args JSON 必须为字符串数组');
+    return parsed.map(x => String(x));
+  }
+  return s.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+}
+
+function parseKVLines(raw, sep) {
+  const out = {};
+  (raw || '').split(/\r?\n/).forEach(line => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    const idx = trimmed.indexOf(sep);
+    if (idx <= 0) return;
+    const k = trimmed.slice(0, idx).trim();
+    const v = trimmed.slice(idx + 1).trim();
+    if (k) out[k] = v;
+  });
+  return out;
+}
+
+document.getElementById('mcpForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const isEdit = document.getElementById('mEditMode').value === 'edit';
+    const payload = {
+      name: document.getElementById('mName').value.trim(),
+      transport: currentMCPTransport,
+      enabled: document.getElementById('mEnabled').checked,
+      description: document.getElementById('mDesc').value.trim(),
+      tool_prefix: document.getElementById('mPrefix').value.trim(),
+      timeout_sec: parseInt(document.getElementById('mTimeout').value, 10) || 0,
+    };
+    if (currentMCPTransport === 'stdio') {
+      payload.command = document.getElementById('mCommand').value.trim();
+      payload.cwd = document.getElementById('mCwd').value.trim();
+      payload.args = parseArgsInput(document.getElementById('mArgs').value);
+      payload.env = parseKVLines(document.getElementById('mEnv').value, '=');
+    } else {
+      payload.url = document.getElementById('mURL').value.trim();
+      payload.headers = parseKVLines(document.getElementById('mHeaders').value, ':');
+    }
+    await api(isEdit ? 'PUT' : 'POST', '/mcp', payload);
+    closeModal('mcpFormModal');
+    toast(isEdit ? '已更新' : '已添加');
+    await refreshAll();
+  } catch (err) { toast(err.message, true); }
+});
+
+async function toggleMCPEnabled(name, enabled) {
+  const item = currentMCPServers.find(s => s.config && s.config.name === name);
+  if (!item) return;
+  try {
+    await api('PUT', '/mcp', Object.assign({}, item.config, { enabled }));
+    toast(enabled ? '已启用' : '已停用');
+    await refreshAll();
+  } catch (err) { toast(err.message, true); await refreshAll(); }
+}
+
+async function restartMCP(name) {
+  try {
+    await api('POST', '/mcp/restart', { name });
+    toast('已重启');
+    await refreshAll();
+  } catch (err) { toast(err.message, true); }
+}
+
+async function removeMCP(name) {
+  if (!confirm(`确认删除服务 "${name}"？`)) return;
+  try {
+    await api('DELETE', '/mcp?name=' + encodeURIComponent(name));
+    toast('已删除');
+    await refreshAll();
+  } catch (err) { toast(err.message, true); }
+}
+
+function openMCPImportModal() { document.getElementById('mcpImportModal').classList.add('open'); }
+async function submitMCPImport() {
+  const raw = document.getElementById('mcpImportText').value.trim();
+  if (!raw) { toast('请输入 JSON', true); return; }
+  try {
+    JSON.parse(raw);
+    const res = await api('POST', '/mcp/import', raw);
+    closeModal('mcpImportModal');
+    document.getElementById('mcpImportText').value = '';
+    toast(`已导入 ${(res && res.imported && res.imported.length) || 0} 个服务`);
+    await refreshAll();
+  } catch (err) { toast(err.message, true); }
+}
+
+async function inspectMCPTools(name) {
+  currentMCPInspectName = name;
+  currentMCPSelectedTool = '';
+  document.getElementById('mcpToolsTitle').textContent = `工具列表：${name}`;
+  document.getElementById('mcpToolsStatus').innerHTML = '<span class="tag blue">探测中...</span>';
+  document.getElementById('mcpToolsList').innerHTML = '';
+  document.getElementById('mcpCallBox').style.display = 'none';
+  document.getElementById('mcpCallOut').style.display = 'none';
+  document.getElementById('mcpToolsModal').classList.add('open');
+  await retestCurrentMCP();
+}
+
+async function retestCurrentMCP() {
+  const name = currentMCPInspectName;
+  if (!name) return;
+  const btn = document.getElementById('mcpRetestBtn');
+  if (btn) btn.disabled = true;
+  document.getElementById('mcpToolsStatus').innerHTML = '<span class="tag blue">探测中...</span>';
+  try {
+    const res = await api('POST', '/mcp/test', { name });
+    const tools = (res.server && res.server.tools) || [];
+    document.getElementById('mcpToolsStatus').innerHTML =
+      `<span class="tag green">已连接</span> <span class="tag num">${res.duration_ms || 0} ms</span> <span class="tag">${tools.length} 工具</span>`;
+    renderMCPToolsInModal(tools);
+    await refreshAll();
+  } catch (err) {
+    document.getElementById('mcpToolsStatus').innerHTML =
+      `<span class="tag danger">失败</span> <span style="font-size:12.5px;color:var(--danger);margin-left:6px;">${esc(err.message)}</span>`;
+    document.getElementById('mcpToolsList').innerHTML = '';
+    await refreshAll();
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
+function renderMCPToolsInModal(tools) {
+  const wrap = document.getElementById('mcpToolsList');
+  if (!tools.length) {
+    wrap.innerHTML = '<div class="empty-cell" style="padding:24px !important;">暂无工具</div>';
+    return;
+  }
+  wrap.innerHTML = tools.map(t => `
+    <div class="mcp-tool-item ${currentMCPSelectedTool === t.name ? 'selected' : ''}" onclick="selectMCPToolForCall('${esc(t.name)}')">
+      <div class="mcp-tool-head">
+        <span class="mcp-tool-name">${esc(t.name)}</span>
+        <span class="tag mono">${esc(t.exposed_name)}</span>
+      </div>
+      ${t.description ? `<div class="mcp-tool-desc">${esc(t.description)}</div>` : ''}
+    </div>`).join('');
+}
+
+function selectMCPToolForCall(toolName) {
+  currentMCPSelectedTool = toolName;
+  document.querySelectorAll('#mcpToolsList .mcp-tool-item').forEach(el => {
+    el.classList.toggle('selected', el.querySelector('.mcp-tool-name').textContent === toolName);
+  });
+  document.getElementById('mcpCallToolName').textContent = toolName;
+  document.getElementById('mcpCallBox').style.display = 'block';
+  document.getElementById('mcpCallOut').style.display = 'none';
+}
+
+async function runMCPToolTest() {
+  if (!currentMCPInspectName || !currentMCPSelectedTool) return;
+  const rawArgs = document.getElementById('mcpCallArgs').value.trim() || '{}';
+  const outEl = document.getElementById('mcpCallOut');
+  const btn = document.getElementById('mcpRunCallBtn');
+  try {
+    const parsedArgs = JSON.parse(rawArgs);
+    if (btn) btn.disabled = true;
+    outEl.style.display = 'block';
+    outEl.textContent = '执行中...';
+    const res = await api('POST', '/mcp/call', {
+      server: currentMCPInspectName,
+      tool: currentMCPSelectedTool,
+      arguments: parsedArgs,
+    });
+    outEl.textContent = JSON.stringify(res, null, 2);
+  } catch (err) {
+    outEl.style.display = 'block';
+    outEl.textContent = 'Error: ' + err.message;
+    toast(err.message, true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function openMCPConnectModal(name) {
+  const isAgg = !name;
+  const ep = isAgg ? (location.origin + '/mcp') : (location.origin + '/mcp/' + encodeURIComponent(name));
+  const key = isAgg ? 'remkit-mcp' : ('remkit-' + name);
+  document.getElementById('mcpConnectTitle').textContent = isAgg ? '聚合接入地址' : `接入地址：${name}`;
+  document.getElementById('mcpEndpointURL').value = ep;
+  document.getElementById('mcpConnectJSON').textContent = JSON.stringify({
+    mcpServers: {
+      [key]: {
+        type: 'http',
+        url: ep,
+        headers: { Authorization: 'Bearer <TOKEN>' }
+      }
+    }
+  }, null, 2);
+  document.getElementById('mcpConnectModal').classList.add('open');
+}
+
+/* ── Permissions Matrix ── */
+function normalizePermObj(p) {
+  const uniqSort = (arr) => Array.from(new Set((arr || []).map(x => String(x || '').trim().toLowerCase()).filter(Boolean))).sort();
+  return {
+    disabled_groups: uniqSort(p && p.disabled_groups),
+    disabled_tools: uniqSort(p && p.disabled_tools),
+  };
+}
+function loadPermissionsFromServer(view) {
+  permCatalog = view;
+  const norm = normalizePermObj(view && view.permissions);
+  const snap = JSON.stringify(norm);
+  const isDirty = JSON.stringify(normalizePermObj(permDraft)) !== permSavedSnapshot;
+  permSavedSnapshot = snap;
+  if (!isDirty) permDraft = norm;
+  renderPermissions();
+}
+function riskTagHTML(risk) {
+  switch (risk) {
+    case 'high': return '<span class="tag danger">高危</span>';
+    case 'write': return '<span class="tag warn">写入</span>';
+    case 'admin': return '<span class="tag blue">管理</span>';
+    default: return '';
+  }
+}
+function renderPermissions() {
+  const wrap = document.getElementById('permsWrap');
+  if (!wrap || !permCatalog || !permCatalog.groups) return;
+
+  const norm = normalizePermObj(permDraft);
+  const disGroups = new Set(norm.disabled_groups);
+  const disTools = new Set(norm.disabled_tools);
+  const isAllAllowed = disGroups.size === 0 && disTools.size === 0;
+  const isDirty = JSON.stringify(norm) !== permSavedSnapshot;
+
+  document.getElementById('allPermBar').classList.toggle('active', isAllAllowed);
+  document.getElementById('allPermSwitch').checked = isAllAllowed;
+
+  const badge = document.getElementById('permStatusBadge');
+  const navBadge = document.getElementById('navPermBadge');
+  const ovBadge = document.getElementById('ovPermBadge');
+  const ovDot = document.getElementById('ovPermDot');
+  const ovMeta = document.getElementById('ovPermMeta');
+
+  if (isAllAllowed) {
+    badge.className = 'tag green'; badge.textContent = '全部允许';
+    navBadge.className = 'nav-badge ok'; navBadge.textContent = '全开';
+    ovBadge.className = 'tag green'; ovBadge.textContent = '全开';
+    ovDot.className = 'dot ok';
+    ovMeta.textContent = '未限制';
+  } else {
+    const parts = [];
+    if (disGroups.size > 0) parts.push(`禁 ${disGroups.size} 组`);
+    if (disTools.size > 0) parts.push(`禁 ${disTools.size} 项`);
+    const summary = parts.join(' · ');
+    badge.className = 'tag warn'; badge.textContent = summary;
+    navBadge.className = 'nav-badge warn'; navBadge.textContent = '受限';
+    ovBadge.className = 'tag warn'; ovBadge.textContent = summary;
+    ovDot.className = 'dot warn';
+    ovMeta.textContent = norm.disabled_groups.concat(norm.disabled_tools).slice(0, 4).join(', ');
+  }
+
+  document.getElementById('permDirtyBadge').style.display = isDirty ? 'inline-flex' : 'none';
+  document.getElementById('permResetBtn').style.display = isDirty ? 'inline-flex' : 'none';
+
+  wrap.innerHTML = permCatalog.groups.map(g => {
+    const groupEnabled = !disGroups.has(g.id);
+    const tools = g.tools || [];
+    const enabledCount = tools.filter(t => !disTools.has(t.id)).length;
+    const allToolsOn = enabledCount === tools.length;
+    const toolsHTML = tools.length ? tools.map(t => {
+      const toolOn = !disTools.has(t.id);
+      const tip = `${t.id}${t.description ? ' — ' + t.description : ''}`;
+      return `
+        <label class="op-pill ${toolOn ? 'checked' : ''}" title="${esc(tip)}">
+          <input type="checkbox" ${toolOn ? 'checked' : ''} onchange="togglePermTool('${esc(t.id)}', this.checked)" />
+          ${ICON_CHECK}
+          <span>${esc(t.label)}</span>
+        </label>`;
+    }).join('') : '<span style="font-size:12px;color:var(--text-muted);">-</span>';
+
+    return `
+      <div class="perm-row ${groupEnabled ? '' : 'is-off'}">
+        <div class="mod-col">
+          <label class="switch">
+            <input type="checkbox" ${groupEnabled ? 'checked' : ''} onchange="togglePermGroup('${esc(g.id)}', this.checked)" />
+            <span class="switch-track"></span>
+          </label>
+          <div class="mod-name" title="${esc(g.description || '')}">
+            <span>${esc(g.label)}</span>
+            ${riskTagHTML(g.risk)}
+          </div>
+        </div>
+        <div class="ops-col">${toolsHTML}</div>
+        <div>
+          ${tools.length > 1 ? `<button type="button" class="row-action" onclick="toggleGroupAllTools('${esc(g.id)}', ${!allToolsOn})">${allToolsOn ? '清空' : '全选'}</button>` : ''}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function toggleAllPermissions() { setAllPermissions(!document.getElementById('allPermSwitch').checked); }
+function setAllPermissions(allowAll) {
+  if (allowAll) permDraft = { disabled_groups: [], disabled_tools: [] };
+  else { applyPermPreset('dev_safe'); return; }
+  renderPermissions();
+}
+function togglePermGroup(groupID, enabled) {
+  const set = new Set(permDraft.disabled_groups);
+  if (enabled) set.delete(groupID); else set.add(groupID);
+  permDraft.disabled_groups = Array.from(set).sort();
+  renderPermissions();
+}
+function togglePermTool(toolID, enabled) {
+  const set = new Set(permDraft.disabled_tools);
+  if (enabled) set.delete(toolID); else set.add(toolID);
+  permDraft.disabled_tools = Array.from(set).sort();
+  renderPermissions();
+}
+function toggleGroupAllTools(groupID, enableAll) {
+  const grp = (permCatalog && permCatalog.groups || []).find(g => g.id === groupID);
+  if (!grp) return;
+  const set = new Set(permDraft.disabled_tools);
+  (grp.tools || []).forEach(t => { if (enableAll) set.delete(t.id); else set.add(t.id); });
+  permDraft.disabled_tools = Array.from(set).sort();
+  renderPermissions();
+}
+function applyPermPreset(preset) {
+  if (preset === 'full') permDraft = { disabled_groups: [], disabled_tools: [] };
+  else if (preset === 'readonly') {
+    const cuaWrite = ['cua.click','cua.drag','cua.perform_secondary_action','cua.press_key','cua.scroll','cua.select_text','cua.set_value','cua.type_text'];
+    permDraft = normalizePermObj({ disabled_groups: ['fs_write', 'exec', 'proc', 'project_admin', 'mcp_proxy'], disabled_tools: ['transfer.upload'].concat(cuaWrite) });
+  } else if (preset === 'dev_safe') {
+    permDraft = normalizePermObj({ disabled_groups: ['cua', 'project_admin'], disabled_tools: [] });
+  } else if (preset === 'no_desktop') {
+    permDraft = normalizePermObj({ disabled_groups: ['screen', 'cua'], disabled_tools: [] });
+  }
+  renderPermissions();
+}
+function resetPermissionsDraft() { permDraft = JSON.parse(permSavedSnapshot); renderPermissions(); }
+async function savePermissions() {
+  const btn = document.getElementById('permSaveBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const updated = await api('PUT', '/permissions', normalizePermObj(permDraft));
+    permSavedSnapshot = JSON.stringify(normalizePermObj(updated && updated.permissions));
+    permDraft = JSON.parse(permSavedSnapshot);
+    permCatalog = updated;
+    renderPermissions();
+    toast('权限已保存');
+  } catch (err) { toast(err.message, true); }
+  finally { if (btn) btn.disabled = false; }
+}
+
+/* ── Sessions & Processes ── */
+function renderSessions(projects, sessions) {
+  const sel = document.getElementById('newSessProj');
+  const prevSel = sel.value;
+  sel.innerHTML = projects.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('');
+  if (prevSel && projects.some(p => p.name === prevSel)) sel.value = prevSel;
+  else { const def = projects.find(p => p.is_default); if (def) sel.value = def.name; }
+
+  if (!sessions.length) {
+    document.getElementById('sessionsWrap').innerHTML = '<table class="data-table"><tbody><tr><td class="empty-cell">暂无活跃 Session</td></tr></tbody></table>';
+    return;
+  }
+  document.getElementById('sessionsWrap').innerHTML = `
+    <table class="data-table">
+      <thead><tr><th>Session ID</th><th>项目</th><th>当前目录</th><th>标签</th><th>进程</th><th style="width:90px;">操作</th></tr></thead>
+      <tbody>
+        ${sessions.map(s => `
+          <tr>
+            <td class="mono"><strong>${esc(s.id)}</strong></td>
+            <td>${esc(s.project)} ${s.sandbox ? '<span class="tag warn">Sandbox</span>' : ''}</td>
+            <td><span class="path-pill" title="${esc(s.cwd)}">${esc(s.cwd)}</span></td>
+            <td style="color:var(--text-muted);">${esc(s.label || '-')}</td>
+            <td class="num">${s.proc_count || 0}</td>
+            <td><button type="button" class="op-link danger" onclick="closeSession('${esc(s.id)}')">关闭</button></td>
+          </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+function renderProcs(procs) {
+  if (!procs.length) {
+    document.getElementById('procsWrap').innerHTML = '<table class="data-table"><tbody><tr><td class="empty-cell">暂无后台进程</td></tr></tbody></table>';
+    return;
+  }
+  document.getElementById('procsWrap').innerHTML = `
+    <table class="data-table">
+      <thead><tr><th>ID</th><th>作用域</th><th>PID</th><th>状态</th><th>命令</th><th style="width:120px;">操作</th></tr></thead>
+      <tbody>
+        ${procs.map(p => `
+          <tr>
+            <td class="mono"><strong>${esc(p.id)}</strong></td>
+            <td class="mono">${esc(p.scope || '-')}</td>
+            <td class="num">${p.pid}</td>
+            <td><span class="tag ${p.status === 'running' ? 'green' : (p.exit_code === 0 ? '' : 'danger')}">${esc(p.status)}${p.status !== 'running' ? ' (' + p.exit_code + ')' : ''}</span></td>
+            <td class="mono">${esc(p.command)}</td>
+            <td>
+              <div class="row-ops">
+                <button type="button" class="op-link" onclick="viewLogs('${esc(p.scope)}','${esc(p.id)}')">日志</button>
+                ${p.status === 'running' ? `<button type="button" class="op-link danger" onclick="killProc('${esc(p.scope)}','${esc(p.id)}')">终止</button>` : ''}
+              </div>
+            </td>
+          </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+/* ── Actions ── */
 document.getElementById('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   setToken(document.getElementById('tokenInput').value.trim());
@@ -1169,31 +2325,22 @@ document.getElementById('addProjForm').addEventListener('submit', async (e) => {
       set_default: document.getElementById('pDefault').checked,
     });
     document.getElementById('addProjForm').reset();
-    toast('项目已添加并写入 agent.json');
+    toast('已添加项目');
     await refreshAll();
   } catch (err) { toast(err.message, true); }
 });
 
 async function setDefault(name) {
-  try {
-    await api('POST', '/projects/default', { name });
-    toast(`默认项目已切换为 ${name}`);
-    await refreshAll();
-  } catch (err) { toast(err.message, true); }
+  try { await api('POST', '/projects/default', { name }); toast('已切换默认项目'); await refreshAll(); }
+  catch (err) { toast(err.message, true); }
 }
-
 async function removeProject(name) {
-  if (!confirm(`确定从配置中移除项目 "${name}"？（不会删除磁盘上的实际文件）`)) return;
-  try {
-    await api('DELETE', '/projects?name=' + encodeURIComponent(name));
-    toast(`已移除项目 ${name}`);
-    await refreshAll();
-  } catch (err) { toast(err.message, true); }
+  if (!confirm(`确认移除项目 "${name}"？`)) return;
+  try { await api('DELETE', '/projects?name=' + encodeURIComponent(name)); toast('已移除'); await refreshAll(); }
+  catch (err) { toast(err.message, true); }
 }
-
 function openEdit(name) {
-  const projects = (currentState && currentState.projects && currentState.projects.projects) || [];
-  const p = projects.find(x => x.name === name);
+  const p = ((currentState && currentState.projects && currentState.projects.projects) || []).find(x => x.name === name);
   if (!p) return;
   document.getElementById('editTitle').textContent = '编辑项目：' + p.name;
   document.getElementById('eName').value = p.name;
@@ -1203,7 +2350,6 @@ function openEdit(name) {
   document.getElementById('eDefault').checked = !!p.is_default;
   document.getElementById('editModal').classList.add('open');
 }
-
 document.getElementById('editProjForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
@@ -1215,7 +2361,7 @@ document.getElementById('editProjForm').addEventListener('submit', async (e) => 
       set_default: document.getElementById('eDefault').checked,
     });
     closeModal('editModal');
-    toast('项目配置已更新');
+    toast('已保存');
     await refreshAll();
   } catch (err) { toast(err.message, true); }
 });
@@ -1226,61 +2372,47 @@ async function createSession() {
   try {
     const s = await api('POST', '/sessions', { project, label });
     document.getElementById('newSessLabel').value = '';
-    toast(`已创建 Session ${s.id} (${s.project})`);
+    toast(`已创建 ${s.id}`);
     await refreshAll();
   } catch (err) { toast(err.message, true); }
 }
-
 async function quickSession(project) {
-  try {
-    const s = await api('POST', '/sessions', { project });
-    toast(`已创建 Session ${s.id} (${s.project})`);
-    await refreshAll();
-  } catch (err) { toast(err.message, true); }
+  try { const s = await api('POST', '/sessions', { project }); toast(`已创建 ${s.id}`); await refreshAll(); }
+  catch (err) { toast(err.message, true); }
 }
-
 async function closeSession(id) {
-  try {
-    const res = await api('DELETE', '/sessions?id=' + encodeURIComponent(id));
-    toast(`已关闭 Session ${id}（清理进程: ${res.killed_procs || 0}）`);
-    await refreshAll();
-  } catch (err) { toast(err.message, true); }
+  try { await api('DELETE', '/sessions?id=' + encodeURIComponent(id)); toast(`已关闭 ${id}`); await refreshAll(); }
+  catch (err) { toast(err.message, true); }
 }
-
 async function viewLogs(scope, id) {
   currentLogTarget = { scope, id };
   await reloadCurrentLogs();
   document.getElementById('logsModal').classList.add('open');
 }
-
 async function reloadCurrentLogs() {
   if (!currentLogTarget) return;
   const { scope, id } = currentLogTarget;
   try {
     const res = await api('GET', `/procs/logs?scope=${encodeURIComponent(scope)}&id=${encodeURIComponent(id)}&tail=200`);
-    document.getElementById('logsTitle').textContent = `进程日志：${id} (${scope})`;
-    document.getElementById('logsContent').textContent = res.logs || '(暂无输出)';
+    document.getElementById('logsTitle').textContent = `日志：${id}`;
+    document.getElementById('logsContent').textContent = res.logs || '(无输出)';
   } catch (err) { toast(err.message, true); }
 }
-
 async function killProc(scope, id) {
-  try {
-    await api('DELETE', `/procs?scope=${encodeURIComponent(scope)}&id=${encodeURIComponent(id)}`);
-    toast(`已终止进程 ${id}`);
-    await refreshAll();
-  } catch (err) { toast(err.message, true); }
+  try { await api('DELETE', `/procs?scope=${encodeURIComponent(scope)}&id=${encodeURIComponent(id)}`); toast(`已终止 ${id}`); await refreshAll(); }
+  catch (err) { toast(err.message, true); }
 }
 
 function closeModal(id) { document.getElementById(id).classList.remove('open'); }
-
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    closeModal('editModal');
-    closeModal('logsModal');
+    ['editModal', 'logsModal', 'mcpFormModal', 'mcpImportModal', 'mcpToolsModal', 'mcpConnectModal'].forEach(closeModal);
+    closeSidebar();
   }
 });
 
 syncThemeUI();
+switchTab(resolveInitialTab(), true);
 if (getToken()) { refreshAll(); } else { showLogin(''); }
 </script>
 </body>

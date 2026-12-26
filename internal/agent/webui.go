@@ -31,6 +31,12 @@ func (a *Agent) registerWebRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(protocol.AdminPrefix+"/sessions", a.requireAuth(a.handleAdminSessions))
 	mux.HandleFunc(protocol.AdminPrefix+"/procs", a.requireAuth(a.handleAdminProcs))
 	mux.HandleFunc(protocol.AdminPrefix+"/procs/logs", a.requireAuth(a.handleAdminProcLogs))
+	mux.HandleFunc(protocol.AdminPrefix+"/permissions", a.requireAuth(a.handleAdminPermissions))
+	mux.HandleFunc(protocol.AdminPrefix+"/mcp", a.requireAuth(a.handleAdminMCP))
+	mux.HandleFunc(protocol.AdminPrefix+"/mcp/test", a.requireAuth(a.handleAdminMCPTest))
+	mux.HandleFunc(protocol.AdminPrefix+"/mcp/restart", a.requireAuth(a.handleAdminMCPRestart))
+	mux.HandleFunc(protocol.AdminPrefix+"/mcp/call", a.requireAuth(a.handleAdminMCPCall))
+	mux.HandleFunc(protocol.AdminPrefix+"/mcp/import", a.requireAuth(a.handleAdminMCPImport))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -62,10 +68,12 @@ func (a *Agent) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"info":      a.SysInfo(),
-		"projects":  a.ProjectList(),
-		"sessions":  a.SessionList(),
-		"processes": a.AllProcesses(),
+		"info":        a.SysInfo(),
+		"projects":    a.ProjectList(),
+		"sessions":    a.SessionList(),
+		"processes":   a.AllProcesses(),
+		"permissions": a.PermissionsView(r.Context()),
+		"mcp":         a.MCPAdminList(),
 	})
 }
 
@@ -210,4 +218,164 @@ func (a *Agent) handleAdminProcLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *Agent) handleAdminPermissions(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, a.PermissionsView(r.Context()))
+
+	case http.MethodPut, http.MethodPost:
+		defer r.Body.Close()
+		var p protocol.ToolPermissions
+		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if _, err := a.SetPermissions(p); err != nil {
+			writeAdminErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, a.PermissionsView(r.Context()))
+
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (a *Agent) handleAdminMCP(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]any{"servers": a.MCPAdminList()})
+
+	case http.MethodPost:
+		defer r.Body.Close()
+		var cfg protocol.MCPServerConfig
+		if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		view, err := a.MCPAdminUpsert(cfg, false, true)
+		if err != nil {
+			writeAdminErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, view)
+
+	case http.MethodPut:
+		defer r.Body.Close()
+		var cfg protocol.MCPServerConfig
+		if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		view, err := a.MCPAdminUpsert(cfg, true, false)
+		if err != nil {
+			writeAdminErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, view)
+
+	case http.MethodDelete:
+		name := strings.TrimSpace(r.URL.Query().Get("name"))
+		if err := a.MCPAdminRemove(name); err != nil {
+			writeAdminErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"removed": name})
+
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (a *Agent) handleAdminMCPTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	defer r.Body.Close()
+	var p struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	view, durMs, err := a.MCPAdminTest(r.Context(), p.Name)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{
+			"error":       err.Error(),
+			"server":      view,
+			"duration_ms": durMs,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"server":      view,
+		"duration_ms": durMs,
+	})
+}
+
+func (a *Agent) handleAdminMCPRestart(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	defer r.Body.Close()
+	var p struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	view, err := a.MCPAdminRestart(r.Context(), p.Name)
+	if err != nil {
+		writeAdminErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (a *Agent) handleAdminMCPCall(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	defer r.Body.Close()
+	var p protocol.MCPCallParams
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	res, err := a.MCPCall(r.Context(), p)
+	if err != nil {
+		writeAdminErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *Agent) handleAdminMCPImport(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	defer r.Body.Close()
+	var body json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	imported, err := a.MCPAdminImport(body)
+	if err != nil {
+		writeAdminErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"imported": imported,
+		"servers":  a.MCPAdminList(),
+	})
 }

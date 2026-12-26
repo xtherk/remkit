@@ -276,6 +276,16 @@ func runInfo(ctx context.Context, c *client.Client, g globalOpts) error {
 			fmt.Printf("CUA      : unavailable (%s)\n", res.CUA.Reason)
 		}
 	}
+	if res.Permissions != nil && res.Permissions.IsRestricted() {
+		var parts []string
+		if len(res.Permissions.DisabledGroups) > 0 {
+			parts = append(parts, "disabled_groups="+strings.Join(res.Permissions.DisabledGroups, ","))
+		}
+		if len(res.Permissions.DisabledTools) > 0 {
+			parts = append(parts, "disabled_tools="+strings.Join(res.Permissions.DisabledTools, ","))
+		}
+		fmt.Printf("Perms    : restricted (%s)\n", strings.Join(parts, "; "))
+	}
 	if len(res.Toolchains) > 0 {
 		fmt.Println("Toolchains:")
 		keys := make([]string, 0, len(res.Toolchains))

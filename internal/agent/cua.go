@@ -85,6 +85,18 @@ func (a *Agent) CUAStatus(p protocol.CUAStatusParams) (*protocol.CUACapability, 
 // CUATools handles the cua.tools JSON-RPC method.
 // If CUA is disabled or no binary is installed, it returns Capability.Available=false with empty Tools.
 func (a *Agent) CUATools(ctx context.Context) (*protocol.CUAToolsResult, error) {
+	perms := a.Permissions()
+	if !perms.GroupAllowed(protocol.PermGroupCUA) {
+		return &protocol.CUAToolsResult{
+			Capability: protocol.CUACapability{
+				Enabled:   false,
+				Available: false,
+				Provider:  cuaProviderName,
+				Reason:    "computer use is disabled by agent permissions",
+			},
+		}, nil
+	}
+
 	cap := a.CUACapability(false)
 	if !cap.Enabled {
 		return &protocol.CUAToolsResult{Capability: *cap}, nil
@@ -101,9 +113,15 @@ func (a *Agent) CUATools(ctx context.Context) (*protocol.CUAToolsResult, error) 
 	if err != nil {
 		return nil, internalErr(err.Error())
 	}
+	allowed := make([]protocol.CUATool, 0, len(tools))
+	for _, t := range tools {
+		if perms.Allows("cua." + t.Name) {
+			allowed = append(allowed, t)
+		}
+	}
 	return &protocol.CUAToolsResult{
 		Capability: *cap,
-		Tools:      tools,
+		Tools:      allowed,
 	}, nil
 }
 
@@ -112,6 +130,9 @@ func (a *Agent) CUACall(ctx context.Context, p protocol.CUACallParams) (*protoco
 	toolName := strings.TrimSpace(p.Tool)
 	if toolName == "" {
 		return nil, invalidParamsErr("tool is required")
+	}
+	if rpcErr := a.checkPermission("cua." + toolName); rpcErr != nil {
+		return nil, rpcErr
 	}
 
 	cap := a.CUACapability(false)
@@ -147,6 +168,9 @@ func (a *Agent) CUACall(ctx context.Context, p protocol.CUACallParams) (*protoco
 
 // CUADoctor handles the cua.doctor JSON-RPC method by running `<binary> doctor`.
 func (a *Agent) CUADoctor(ctx context.Context) (*protocol.CUADoctorResult, error) {
+	if rpcErr := a.checkPermission("cua.doctor"); rpcErr != nil {
+		return nil, rpcErr
+	}
 	cap := a.CUACapability(false)
 	if !cap.Enabled {
 		return nil, forbiddenErr(errors.New(cap.Reason))

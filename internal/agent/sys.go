@@ -49,6 +49,12 @@ func (a *Agent) SysInfo() *protocol.SysInfoResult {
 		sandbox = defProj.cfg.Sandbox
 	}
 
+	perms := a.Permissions()
+	var permsPtr *protocol.ToolPermissions
+	if perms.IsRestricted() {
+		permsPtr = &perms
+	}
+
 	return &protocol.SysInfoResult{
 		Name:           a.name,
 		Description:    a.description,
@@ -69,5 +75,7 @@ func (a *Agent) SysInfo() *protocol.SysInfoResult {
 		VSInstances:    vsInstances,
 		Screen:         a.ScreenCapability(),
 		CUA:            a.CUACapability(false),
+		Permissions:    permsPtr,
+		MCPServers:     a.mcpProxy.count(),
 	}
 }

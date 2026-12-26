@@ -205,6 +205,8 @@ func main() {
 		Screen:         agent.BoolPtr(settings.Screen),
 		CUA:            agent.BoolPtr(settings.CUA),
 		CUABin:         settings.CUABin,
+		Permissions:    &settings.Permissions,
+		MCPServers:     settings.MCPServers,
 	})
 	if err != nil {
 		log.Fatalf("initialize agent: %v", err)
@@ -296,9 +298,22 @@ func main() {
 			fmt.Printf("  Computer Use   : unavailable (%s)\n", cc.Reason)
 		}
 	}
+	if perms := ag.Permissions(); perms.IsRestricted() {
+		var parts []string
+		if len(perms.DisabledGroups) > 0 {
+			parts = append(parts, "disabled_groups="+strings.Join(perms.DisabledGroups, ","))
+		}
+		if len(perms.DisabledTools) > 0 {
+			parts = append(parts, "disabled_tools="+strings.Join(perms.DisabledTools, ","))
+		}
+		fmt.Printf("  Permissions    : restricted (%s)\n", strings.Join(parts, "; "))
+	} else {
+		fmt.Printf("  Permissions    : full access (configurable in Web Console)\n")
+	}
 	if settings.WebUI {
 		fmt.Printf("  Web Console    : %s/\n", displayHost)
 	}
+	fmt.Printf("  MCP Proxy Hub  : %s/mcp (configured servers=%d)\n", displayHost, len(settings.MCPServers))
 	if bashPath != "" {
 		tag := ""
 		if bashBundled {

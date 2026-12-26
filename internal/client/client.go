@@ -526,3 +526,30 @@ func (c *Client) CUADoctor(ctx context.Context) (*protocol.CUADoctorResult, erro
 	err := c.Call(ctx, "cua.doctor", nil, &res)
 	return &res, err
 }
+
+// Permissions queries the remote agent's active global tool permission policy (read-only).
+func (c *Client) Permissions(ctx context.Context) (*protocol.ToolPermissions, error) {
+	var res protocol.ToolPermissions
+	err := c.Call(ctx, "sys.permissions", nil, &res)
+	return &res, err
+}
+
+// ---- mcp.* (Forwarded upstream MCP servers) ----
+
+func (c *Client) MCPList(ctx context.Context) (*protocol.MCPListResult, error) {
+	var res protocol.MCPListResult
+	err := c.Call(ctx, "mcp.list", nil, &res)
+	return &res, err
+}
+
+func (c *Client) MCPTools(ctx context.Context) (*protocol.MCPToolsResult, error) {
+	var res protocol.MCPToolsResult
+	err := c.Call(ctx, "mcp.tools", nil, &res)
+	return &res, err
+}
+
+func (c *Client) MCPCall(ctx context.Context, p protocol.MCPCallParams) (*protocol.MCPCallResult, error) {
+	var res protocol.MCPCallResult
+	err := c.Call(ctx, "mcp.call", p, &res)
+	return &res, err
+}

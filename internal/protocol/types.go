@@ -10,6 +10,7 @@ const (
 	RPCEndpoint       = "/api/v1/rpc"
 	TransferPath      = "/api/v1/transfer"
 	ScreenCapturePath = "/api/v1/screen/capture"
+	MCPProxyPath      = "/mcp"
 	HealthEndpoint    = "/healthz"
 	AdminPrefix       = "/api/v1/admin"
 )
@@ -173,6 +174,16 @@ type SysInfoResult struct {
 	VSInstances    []VSInstance      `json:"vs_instances,omitempty"`
 	Screen         *ScreenCapability `json:"screen,omitempty"`
 	CUA            *CUACapability    `json:"cua,omitempty"`
+	Permissions    *ToolPermissions  `json:"permissions,omitempty"`
+	MCPServers     int               `json:"mcp_servers,omitempty"`
+}
+
+// ToolPermissions controls which tool groups or individual tools are disabled on remkit-agent.
+// Empty lists mean full access (default). Permissions can only be modified via agent.json or
+// the agent Web console / Admin API.
+type ToolPermissions struct {
+	DisabledGroups []string `json:"disabled_groups,omitempty"`
+	DisabledTools  []string `json:"disabled_tools,omitempty"`
 }
 
 // ---- fs.* ----
@@ -612,4 +623,95 @@ type CUADoctorResult struct {
 	ExitCode int    `json:"exit_code"`
 	Output   string `json:"output,omitempty"`
 	Stderr   string `json:"stderr,omitempty"`
+}
+
+// ---- mcp.* (Upstream MCP Server Forwarding / Proxy Hub) ----
+
+// MCPServerConfig defines an upstream MCP server managed and forwarded by remkit-agent.
+// Persisted in agent.json under "mcp_servers".
+type MCPServerConfig struct {
+	Name        string            `json:"name"`
+	Transport   string            `json:"transport"` // "stdio" (default) | "http"
+	Enabled     bool              `json:"enabled"`
+	Description string            `json:"description,omitempty"`
+	ToolPrefix  string            `json:"tool_prefix,omitempty"` // defaults to "remote_mcp_<name>_"
+	TimeoutSec  int               `json:"timeout_sec,omitempty"` // default 60
+
+	// Stdio transport settings
+	Command string            `json:"command,omitempty"`
+	Args    []string          `json:"args,omitempty"`
+	Cwd     string            `json:"cwd,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+
+	// Streamable HTTP transport settings
+	URL     string            `json:"url,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+}
+
+// EffectiveToolPrefix returns the MCP tool name prefix used when aggregating tools.
+func (c MCPServerConfig) EffectiveToolPrefix() string {
+	if c.ToolPrefix != "" {
+		return c.ToolPrefix
+	}
+	return "remote_mcp_" + c.Name + "_"
+}
+
+// MCPServerStatus summarizes the runtime state of an upstream MCP server (safe for non-admin RPC).
+type MCPServerStatus struct {
+	Name        string `json:"name"`
+	Transport   string `json:"transport"`
+	Enabled     bool   `json:"enabled"`
+	Running     bool   `json:"running"`
+	ToolCount   int    `json:"tool_count"`
+	ToolPrefix  string `json:"tool_prefix"`
+	Description string `json:"description,omitempty"`
+	Endpoint    string `json:"endpoint"` // e.g. "/mcp/<name>"
+	LastError   string `json:"last_error,omitempty"`
+}
+
+// MCPServerAdminView combines full config + live status + cached tools for the Web console.
+type MCPServerAdminView struct {
+	Config    MCPServerConfig `json:"config"`
+	Running   bool            `json:"running"`
+	ToolCount int             `json:"tool_count"`
+	Endpoint  string          `json:"endpoint"`
+	LastError string          `json:"last_error,omitempty"`
+	Tools     []MCPTool       `json:"tools,omitempty"`
+}
+
+// MCPTool mirrors a tool discovered from an upstream MCP server.
+type MCPTool struct {
+	Server      string          `json:"server"`
+	Name        string          `json:"name"`
+	ExposedName string          `json:"exposed_name"`
+	Description string          `json:"description,omitempty"`
+	InputSchema json.RawMessage `json:"input_schema,omitempty"`
+}
+
+// MCPListResult is returned by mcp.list.
+type MCPListResult struct {
+	Servers []MCPServerStatus `json:"servers"`
+}
+
+// MCPToolsResult is returned by mcp.tools.
+type MCPToolsResult struct {
+	Servers []MCPServerStatus `json:"servers"`
+	Tools   []MCPTool         `json:"tools"`
+}
+
+// MCPCallParams invokes a tool on a forwarded upstream MCP server.
+type MCPCallParams struct {
+	Server     string          `json:"server"`
+	Tool       string          `json:"tool"`
+	Arguments  json.RawMessage `json:"arguments,omitempty"`
+	TimeoutSec int             `json:"timeout_sec,omitempty"`
+}
+
+// MCPCallResult is returned by mcp.call.
+type MCPCallResult struct {
+	Server     string       `json:"server"`
+	Tool       string       `json:"tool"`
+	Content    []CUAContent `json:"content"`
+	IsError    bool         `json:"is_error,omitempty"`
+	DurationMs int64        `json:"duration_ms"`
 }

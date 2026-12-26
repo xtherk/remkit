@@ -341,3 +341,175 @@ func TestMCPCUADynamicToolsAndPassthrough(t *testing.T) {
 		t.Fatalf("CUA image bytes mismatch: err=%v len=%d", err, len(decoded))
 	}
 }
+
+func TestMCPPermissionsDynamicFiltering(t *testing.T) {
+	root := t.TempDir()
+	token := "mcp-perm-token"
+
+	ag, err := agent.New(agent.Config{
+		Project: root,
+		Sandbox: true,
+		Token:   token,
+		CUA:     agent.BoolPtr(false),
+		Permissions: &protocol.ToolPermissions{
+			DisabledGroups: []string{protocol.PermGroupFSWrite, protocol.PermGroupExec},
+			DisabledTools:  []string{"transfer.upload", "screen.capture"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ag.ShutdownAll()
+
+	httpSrv := httptest.NewServer(ag.Handler())
+	defer httpSrv.Close()
+
+	cli, err := client.New(client.Options{Host: httpSrv.URL, Token: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"remote_write","arguments":{"path":"a.txt","content":"no"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"remote_sysinfo","arguments":{}}}`,
+	}, "\n") + "\n"
+
+	var out bytes.Buffer
+	srv := mcp.NewServer(cli, strings.NewReader(input), &out)
+	if err := srv.Serve(context.Background()); err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("expected 3 responses, got %d:\n%s", len(lines), out.String())
+	}
+
+	var listResp struct {
+		Result struct {
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &listResp); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+
+	names := make(map[string]bool, len(listResp.Result.Tools))
+	for _, tool := range listResp.Result.Tools {
+		names[tool.Name] = true
+	}
+
+	// Disabled tools must be hidden from tools/list
+	for _, forbidden := range []string{
+		"remote_write", "remote_edit", "remote_mkdir", "remote_rm", "remote_mv",
+		"remote_bash", "remote_exec", "remote_upload", "remote_screenshot",
+	} {
+		if names[forbidden] {
+			t.Fatalf("expected %q to be hidden from MCP tools/list", forbidden)
+		}
+	}
+	// Allowed tools must remain visible
+	for _, allowed := range []string{
+		"remote_sysinfo", "remote_projects", "remote_read", "remote_ls",
+		"remote_download", "remote_screen_displays",
+	} {
+		if !names[allowed] {
+			t.Fatalf("expected %q to remain visible in MCP tools/list", allowed)
+		}
+	}
+
+	// Direct invocation of hidden tool must still be rejected by agent with isError=true
+	var writeResp struct {
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &writeResp); err != nil {
+		t.Fatalf("decode remote_write response: %v", err)
+	}
+	if !writeResp.Result.IsError || len(writeResp.Result.Content) == 0 || !strings.Contains(writeResp.Result.Content[0].Text, "permission denied") {
+		t.Fatalf("expected remote_write blocked with permission denied, got %+v", writeResp.Result)
+	}
+}
+
+func TestMCPForwardedUpstreamServers(t *testing.T) {
+	var calledServer, calledTool, calledArgs string
+
+	mux := http.NewServeMux()
+	mux.HandleFunc(protocol.RPCEndpoint, func(w http.ResponseWriter, r *http.Request) {
+		var req protocol.RPCRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		writeOK := func(v any) {
+			b, _ := json.Marshal(v)
+			_ = json.NewEncoder(w).Encode(protocol.RPCResponse{JSONRPC: "2.0", ID: req.ID, Result: b})
+		}
+		switch req.Method {
+		case "sys.permissions":
+			writeOK(protocol.ToolPermissions{})
+		case "cua.tools":
+			writeOK(protocol.CUAToolsResult{})
+		case "mcp.tools":
+			writeOK(protocol.MCPToolsResult{
+				Tools: []protocol.MCPTool{
+					{
+						Server:      "postgres",
+						Name:        "query",
+						ExposedName: "remote_mcp_postgres_query",
+						Description: "Run SQL query",
+						InputSchema: json.RawMessage(`{"type":"object","properties":{"sql":{"type":"string"}},"required":["sql"]}`),
+					},
+				},
+			})
+		case "mcp.call":
+			var p protocol.MCPCallParams
+			_ = json.Unmarshal(req.Params, &p)
+			calledServer = p.Server
+			calledTool = p.Tool
+			calledArgs = string(p.Arguments)
+			writeOK(protocol.MCPCallResult{
+				Server: p.Server,
+				Tool:   p.Tool,
+				Content: []protocol.CUAContent{
+					{Type: "text", Text: `[{"count":42}]`},
+				},
+			})
+		}
+	})
+
+	httpSrv := httptest.NewServer(mux)
+	defer httpSrv.Close()
+
+	cli, err := client.New(client.Options{Host: httpSrv.URL, Token: "tok"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"remote_mcp_postgres_query","arguments":{"sql":"SELECT 42"}}}`,
+	}, "\n") + "\n"
+
+	var out bytes.Buffer
+	srv := mcp.NewServer(cli, strings.NewReader(input), &out)
+	if err := srv.Serve(context.Background()); err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 responses, got %d:\n%s", len(lines), out.String())
+	}
+	if !strings.Contains(lines[0], "remote_mcp_postgres_query") {
+		t.Fatalf("expected remote_mcp_postgres_query in tools/list, got: %s", lines[0])
+	}
+	if calledServer != "postgres" || calledTool != "query" || !strings.Contains(calledArgs, "SELECT 42") {
+		t.Fatalf("unexpected forwarded mcp.call: server=%q tool=%q args=%s", calledServer, calledTool, calledArgs)
+	}
+	if !strings.Contains(lines[1], "42") {
+		t.Fatalf("expected result 42 in response, got: %s", lines[1])
+	}
+}

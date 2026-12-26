@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"remkit/internal/client"
@@ -23,19 +24,28 @@ const (
 	cuaToolsListTimeout = 10 * time.Second
 )
 
+type mcpToolRoute struct {
+	server string
+	tool   string
+}
+
 // Server exposes all remote agent capabilities as an MCP (Model Context Protocol)
 // JSON-RPC 2.0 server so AI coding agents can operate the remote host natively.
 type Server struct {
 	client *client.Client
 	in     io.Reader
 	out    io.Writer
+
+	mu            sync.RWMutex
+	mcpToolRoutes map[string]mcpToolRoute
 }
 
 func NewServer(c *client.Client, in io.Reader, out io.Writer) *Server {
 	return &Server{
-		client: c,
-		in:     in,
-		out:    out,
+		client:        c,
+		in:            in,
+		out:           out,
+		mcpToolRoutes: make(map[string]mcpToolRoute),
 	}
 }
 
@@ -647,47 +657,210 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 				IsError: res.IsError,
 			}
 		}
+		if route, ok := s.lookupMCPToolRoute(ctx, name); ok {
+			res, err := s.client.MCPCall(ctx, protocol.MCPCallParams{
+				Server:    route.server,
+				Tool:      route.tool,
+				Arguments: rawArgs,
+			})
+			if err != nil {
+				return errRes(err)
+			}
+			content := make([]toolContent, 0, len(res.Content))
+			for _, c := range res.Content {
+				content = append(content, toolContent{
+					Type:     c.Type,
+					Text:     c.Text,
+					Data:     c.Data,
+					MimeType: c.MimeType,
+				})
+			}
+			if len(content) == 0 {
+				content = []toolContent{{Type: "text", Text: "{}"}}
+			}
+			return callToolResult{
+				Content: content,
+				IsError: res.IsError,
+			}
+		}
 		return errRes(fmt.Errorf("unknown tool %q", name))
 	}
 }
 
-func (s *Server) listTools(ctx context.Context) []toolDef {
-	defs := s.toolDefinitions()
-
-	cuaCtx, cancel := context.WithTimeout(ctx, cuaToolsListTimeout)
-	defer cancel()
-
-	res, err := s.client.CUATools(cuaCtx)
-	if err != nil || res == nil || !res.Capability.Available || len(res.Tools) == 0 {
-		return defs
+func (s *Server) lookupMCPToolRoute(ctx context.Context, exposedName string) (mcpToolRoute, bool) {
+	s.mu.RLock()
+	route, ok := s.mcpToolRoutes[exposedName]
+	s.mu.RUnlock()
+	if ok {
+		return route, true
 	}
 
+	// Refresh forwarded MCP routes once in case tools/call arrived before tools/list.
+	mcpCtx, cancel := context.WithTimeout(ctx, cuaToolsListTimeout)
+	defer cancel()
+	res, err := s.client.MCPTools(mcpCtx)
+	if err != nil || res == nil || len(res.Tools) == 0 {
+		return mcpToolRoute{}, false
+	}
+	s.mu.Lock()
 	for _, t := range res.Tools {
-		if strings.TrimSpace(t.Name) == "" {
+		if t.ExposedName != "" {
+			s.mcpToolRoutes[t.ExposedName] = mcpToolRoute{server: t.Server, tool: t.Name}
+		}
+	}
+	route, ok = s.mcpToolRoutes[exposedName]
+	s.mu.Unlock()
+	return route, ok
+}
+
+func mcpToolPermissionID(mcpName string) string {
+	switch mcpName {
+	case "remote_session_create":
+		return "session.create"
+	case "remote_session_list":
+		return "session.list"
+	case "remote_session_close":
+		return "session.close"
+	case "remote_ls":
+		return "fs.ls"
+	case "remote_read":
+		return "fs.read"
+	case "remote_write":
+		return "fs.write"
+	case "remote_edit":
+		return "fs.edit"
+	case "remote_glob":
+		return "fs.glob"
+	case "remote_grep":
+		return "fs.grep"
+	case "remote_stat":
+		return "fs.stat"
+	case "remote_mkdir":
+		return "fs.mkdir"
+	case "remote_rm":
+		return "fs.rm"
+	case "remote_mv":
+		return "fs.mv"
+	case "remote_bash", "remote_exec":
+		return "exec.run"
+	case "remote_proc_start":
+		return "proc.start"
+	case "remote_proc_list":
+		return "proc.list"
+	case "remote_proc_status":
+		return "proc.status"
+	case "remote_proc_kill":
+		return "proc.kill"
+	case "remote_upload":
+		return "transfer.upload"
+	case "remote_download":
+		return "transfer.download"
+	case "remote_screen_displays":
+		return "screen.displays"
+	case "remote_screen_windows":
+		return "screen.windows"
+	case "remote_screenshot":
+		return "screen.capture"
+	}
+	if strings.HasPrefix(mcpName, remoteCUAToolPrefix) {
+		return "cua." + strings.TrimPrefix(mcpName, remoteCUAToolPrefix)
+	}
+	return ""
+}
+
+func (s *Server) listTools(ctx context.Context) []toolDef {
+	var perms protocol.ToolPermissions
+	permCtx, permCancel := context.WithTimeout(ctx, 3*time.Second)
+	if p, err := s.client.Permissions(permCtx); err == nil && p != nil {
+		perms = p.Normalize()
+	}
+	permCancel()
+
+	baseDefs := s.toolDefinitions()
+	defs := make([]toolDef, 0, len(baseDefs))
+	for _, d := range baseDefs {
+		if pid := mcpToolPermissionID(d.Name); pid != "" && !perms.Allows(pid) {
 			continue
 		}
-		schema := map[string]any{
-			"type":       "object",
-			"properties": map[string]any{},
-		}
-		if len(t.InputSchema) > 0 {
-			var parsed map[string]any
-			if uerr := json.Unmarshal(t.InputSchema, &parsed); uerr == nil && len(parsed) > 0 {
-				schema = parsed
+		defs = append(defs, d)
+	}
+
+	if perms.GroupAllowed(protocol.PermGroupCUA) {
+		cuaCtx, cancel := context.WithTimeout(ctx, cuaToolsListTimeout)
+		res, err := s.client.CUATools(cuaCtx)
+		cancel()
+		if err == nil && res != nil && res.Capability.Available && len(res.Tools) > 0 {
+			for _, t := range res.Tools {
+				if strings.TrimSpace(t.Name) == "" || !perms.Allows("cua."+t.Name) {
+					continue
+				}
+				schema := map[string]any{
+					"type":       "object",
+					"properties": map[string]any{},
+				}
+				if len(t.InputSchema) > 0 {
+					var parsed map[string]any
+					if uerr := json.Unmarshal(t.InputSchema, &parsed); uerr == nil && len(parsed) > 0 {
+						schema = parsed
+					}
+				}
+				desc := strings.TrimSpace(t.Description)
+				if desc != "" {
+					desc = "[Remote Computer Use / open-computer-use] " + desc
+				} else {
+					desc = fmt.Sprintf("[Remote Computer Use / open-computer-use] Execute %s on the remote desktop.", t.Name)
+				}
+				defs = append(defs, toolDef{
+					Name:        remoteCUAToolPrefix + t.Name,
+					Description: desc,
+					InputSchema: schema,
+				})
 			}
 		}
-		desc := strings.TrimSpace(t.Description)
-		if desc != "" {
-			desc = "[Remote Computer Use / open-computer-use] " + desc
-		} else {
-			desc = fmt.Sprintf("[Remote Computer Use / open-computer-use] Execute %s on the remote desktop.", t.Name)
-		}
-		defs = append(defs, toolDef{
-			Name:        remoteCUAToolPrefix + t.Name,
-			Description: desc,
-			InputSchema: schema,
-		})
 	}
+
+	if perms.GroupAllowed(protocol.PermGroupMCPProxy) {
+		mcpCtx, cancel := context.WithTimeout(ctx, cuaToolsListTimeout)
+		mcpRes, err := s.client.MCPTools(mcpCtx)
+		cancel()
+		if err == nil && mcpRes != nil && len(mcpRes.Tools) > 0 {
+			routes := make(map[string]mcpToolRoute, len(mcpRes.Tools))
+			for _, t := range mcpRes.Tools {
+				if strings.TrimSpace(t.ExposedName) == "" {
+					continue
+				}
+				if !perms.Allows("mcp."+t.Server) || !perms.Allows("mcp."+t.Server+"."+t.Name) {
+					continue
+				}
+				schema := map[string]any{
+					"type":       "object",
+					"properties": map[string]any{},
+				}
+				if len(t.InputSchema) > 0 {
+					var parsed map[string]any
+					if uerr := json.Unmarshal(t.InputSchema, &parsed); uerr == nil && len(parsed) > 0 {
+						schema = parsed
+					}
+				}
+				desc := strings.TrimSpace(t.Description)
+				if desc != "" {
+					desc = fmt.Sprintf("[Remote MCP:%s] %s", t.Server, desc)
+				} else {
+					desc = fmt.Sprintf("[Remote MCP:%s] Execute %s via remkit-agent MCP proxy.", t.Server, t.Name)
+				}
+				routes[t.ExposedName] = mcpToolRoute{server: t.Server, tool: t.Name}
+				defs = append(defs, toolDef{
+					Name:        t.ExposedName,
+					Description: desc,
+					InputSchema: schema,
+				})
+			}
+			s.mu.Lock()
+			s.mcpToolRoutes = routes
+			s.mu.Unlock()
+		}
+	}
+
 	return defs
 }
 

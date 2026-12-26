@@ -31,8 +31,10 @@ type Config struct {
 	ConfigPath     string // Optional agent.json path to persist dynamic project edits
 	WebUI          bool   // Serve embedded Web management console at "/"
 	Screen         *bool  // Enable screen/window capture (defaults to true when nil)
-	CUA            *bool  // Enable open-computer-use integration when binary is present (defaults to true when nil)
-	CUABin         string // Optional explicit path to open-computer-use (ocu) binary
+	CUA            *bool                     // Enable open-computer-use integration when binary is present (defaults to true when nil)
+	CUABin         string                     // Optional explicit path to open-computer-use (ocu) binary
+	Permissions    *protocol.ToolPermissions  // Optional initial global tool permissions (defaults to full access)
+	MCPServers     []protocol.MCPServerConfig // Optional upstream MCP servers to forward
 }
 
 // Agent executes local filesystem, search, process, and shell operations on the host.
@@ -45,6 +47,8 @@ type Agent struct {
 	screenEnabled  bool
 	screen         screenBackend
 	cua            *cuaBridge
+	mcpProxy       *mcpProxyManager
+	permissions    protocol.ToolPermissions
 	projects       map[string]*projectEntry
 	defaultProject string
 	sessions       map[string]*sessionEntry
@@ -66,6 +70,10 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.CUA != nil {
 		cuaEnabled = *cfg.CUA
 	}
+	var perms protocol.ToolPermissions
+	if cfg.Permissions != nil {
+		perms = cfg.Permissions.Normalize()
+	}
 	a := &Agent{
 		name:          strings.TrimSpace(cfg.Name),
 		description:   strings.TrimSpace(cfg.Description),
@@ -73,6 +81,8 @@ func New(cfg Config) (*Agent, error) {
 		webUI:         cfg.WebUI,
 		screenEnabled: screenEnabled,
 		cua:           newCUABridge(cuaEnabled, cfg.CUABin),
+		mcpProxy:      newMCPProxyManager(cfg.MCPServers),
+		permissions:   perms,
 		sessions:      make(map[string]*sessionEntry),
 		token:         cfg.Token,
 	}
@@ -112,6 +122,8 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc(protocol.RPCEndpoint, a.requireAuth(a.handleRPC))
 	mux.HandleFunc(protocol.TransferPath, a.requireAuth(a.handleTransfer))
 	mux.HandleFunc(protocol.ScreenCapturePath, a.requireAuth(a.handleScreenCapture))
+	mux.HandleFunc(protocol.MCPProxyPath, a.requireAuth(a.handleMCPProxyHTTP))
+	mux.HandleFunc(protocol.MCPProxyPath+"/", a.requireAuth(a.handleMCPProxyHTTP))
 	a.registerWebRoutes(mux)
 	return mux
 }
@@ -188,11 +200,19 @@ func (a *Agent) handleRPC(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Agent) dispatch(r *http.Request, method string, rawParams json.RawMessage) (any, *protocol.RPCError) {
+	if !strings.HasPrefix(method, "cua.") && !strings.HasPrefix(method, "mcp.") {
+		if rpcErr := a.checkPermission(method); rpcErr != nil {
+			return nil, rpcErr
+		}
+	}
+
 	switch method {
 	case "sys.ping":
 		return a.Ping(), nil
 	case "sys.info":
 		return a.SysInfo(), nil
+	case "sys.permissions":
+		return a.Permissions(), nil
 
 	case "project.list":
 		return a.ProjectList(), nil
@@ -390,6 +410,19 @@ func (a *Agent) dispatch(r *http.Request, method string, rawParams json.RawMessa
 	case "cua.doctor":
 		return wrapRes(a.CUADoctor(r.Context()))
 
+	case "mcp.list":
+		return a.MCPList(), nil
+
+	case "mcp.tools":
+		return wrapRes(a.MCPTools(r.Context()))
+
+	case "mcp.call":
+		var p protocol.MCPCallParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.MCPCall(r.Context(), p))
+
 	default:
 		return nil, &protocol.RPCError{
 			Code:    protocol.ErrCodeMethodNotFound,
@@ -421,6 +454,10 @@ func (a *Agent) handleTransfer(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodPut:
 		defer r.Body.Close()
+		if rpcErr := a.checkPermission("transfer.upload"); rpcErr != nil {
+			http.Error(w, rpcErr.Message, http.StatusForbidden)
+			return
+		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -465,6 +502,10 @@ func (a *Agent) handleTransfer(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case http.MethodGet:
+		if rpcErr := a.checkPermission("transfer.download"); rpcErr != nil {
+			http.Error(w, rpcErr.Message, http.StatusForbidden)
+			return
+		}
 		info, err := os.Stat(target)
 		if err != nil {
 			if os.IsNotExist(err) {

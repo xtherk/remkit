@@ -27,6 +27,8 @@ type FileConfig struct {
 	Screen         *bool                    `json:"screen,omitempty"`
 	CUA            *bool                    `json:"cua,omitempty"`
 	CUABin         string                   `json:"cua_bin,omitempty"`
+	Permissions    *protocol.ToolPermissions `json:"permissions,omitempty"`
+	MCPServers     []protocol.MCPServerConfig `json:"mcp_servers,omitempty"`
 	TLSSelfSigned  *bool                    `json:"tls_self_signed,omitempty"`
 	TLSHosts       []string                 `json:"tls_hosts,omitempty"`
 	TLSCert        string                   `json:"tls_cert,omitempty"`
@@ -49,6 +51,8 @@ type RuntimeSettings struct {
 	Screen         bool
 	CUA            bool
 	CUABin         string
+	Permissions    protocol.ToolPermissions
+	MCPServers     []protocol.MCPServerConfig
 	TLSSelfSigned  bool
 	TLSHosts       []string
 	TLSCert        string
@@ -190,6 +194,12 @@ func MergeRuntimeSettings(fc *FileConfig, getenv func(string) string, cli CLIOve
 	}
 	if v := strings.TrimSpace(fc.CUABin); v != "" {
 		s.CUABin = v
+	}
+	if fc.Permissions != nil {
+		s.Permissions = normalizeToolPermissions(*fc.Permissions)
+	}
+	if len(fc.MCPServers) > 0 {
+		s.MCPServers = append([]protocol.MCPServerConfig(nil), fc.MCPServers...)
 	}
 	if fc.TLSSelfSigned != nil {
 		s.TLSSelfSigned = *fc.TLSSelfSigned

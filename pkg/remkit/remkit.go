@@ -59,6 +59,14 @@ type (
 	CUAContent           = protocol.CUAContent
 	CUACallResult        = protocol.CUACallResult
 	CUADoctorResult      = protocol.CUADoctorResult
+	ToolPermissions      = protocol.ToolPermissions
+	MCPServerConfig      = protocol.MCPServerConfig
+	MCPServerStatus      = protocol.MCPServerStatus
+	MCPTool              = protocol.MCPTool
+	MCPListResult        = protocol.MCPListResult
+	MCPToolsResult       = protocol.MCPToolsResult
+	MCPCallParams        = protocol.MCPCallParams
+	MCPCallResult        = protocol.MCPCallResult
 )
 
 // NewClient connects to a remote remkit-agent.
