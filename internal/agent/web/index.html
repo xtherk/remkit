@@ -806,15 +806,58 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
 .login-err.show { display: block; }
 
 /* ── Toast ── */
-.toast-stack { position: fixed; top: 18px; right: 20px; z-index: 120; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast-stack { position: fixed; top: 16px; right: 24px; z-index: 120; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; max-width: calc(100vw - 48px); }
 .toast-item {
-  display: flex; align-items: center; gap: 8px;
+  display: inline-flex; align-items: center; gap: 8px;
   padding: 10px 14px; border-radius: 9px;
   background: var(--surface); border: 1px solid var(--border);
   box-shadow: var(--shadow-float);
   font-size: 13px; font-weight: 500; color: var(--text);
+  max-width: 380px;
   transition: opacity 0.2s ease;
 }
+
+/* ── MCP Aggregated Endpoint Bar ── */
+.hub-bar {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: 13px 20px;
+  margin-bottom: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.hub-bar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.hub-bar-title { font-size: 13.5px; font-weight: 600; color: var(--text); white-space: nowrap; }
+.hub-bar-right { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.hub-opt { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); cursor: pointer; user-select: none; }
+.mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+.mode-btn:hover { border-color: var(--border-hover); color: var(--text); }
+.mode-btn.agg {
+  background: var(--primary-soft);
+  border-color: rgba(0, 103, 230, 0.24);
+  color: var(--primary);
+}
+.mode-btn.agg:hover { border-color: rgba(0, 103, 230, 0.45); }
 .toast-item.ok { border-color: rgba(22, 163, 74, 0.3); }
 .toast-item.err { border-color: rgba(220, 38, 38, 0.35); color: var(--danger); }
 
@@ -1180,6 +1223,24 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
             </div>
           </div>
 
+          <div class="hub-bar">
+            <div class="hub-bar-left">
+              <span class="hub-bar-title">统一聚合入口</span>
+              <span id="mcpHubEndpoint" class="path-pill">-</span>
+              <button type="button" class="op-link" onclick="copyText(location.origin + '/mcp')">复制</button>
+              <button type="button" class="op-link" onclick="openMCPConnectModal('')">接入配置</button>
+            </div>
+            <div class="hub-bar-right">
+              <label class="hub-opt" title="开启后，直连 /mcp 入口时同时包含 Agent 内置的文件/命令/截图/CUA 工具；关闭后仅聚合外部转发的 MCP">
+                <span>包含 Agent 内置工具</span>
+                <span class="switch">
+                  <input id="mcpIncludeBuiltin" type="checkbox" checked onchange="toggleMCPIncludeBuiltin(this.checked)" />
+                  <span class="switch-track"></span>
+                </span>
+              </label>
+            </div>
+          </div>
+
           <div class="card">
             <div class="card-header">
               <div class="card-title-group">
@@ -1187,7 +1248,6 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
                 <span id="mcpCountBadge" class="tag">0</span>
               </div>
               <div class="btn-group">
-                <button type="button" class="btn sm" onclick="openMCPConnectModal('')">接入地址</button>
                 <button type="button" class="btn sm" onclick="openMCPImportModal()">导入 JSON</button>
                 <button type="button" class="btn primary sm" onclick="openMCPFormModal(null)">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -1399,6 +1459,7 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
 
         <div class="check-row">
           <label><input id="mEnabled" type="checkbox" checked /> 启用服务</label>
+          <label><input id="mAggregate" type="checkbox" checked /> 加入聚合（/mcp 与 remkit mcp）</label>
         </div>
       </div>
       <div class="modal-foot">
@@ -1742,6 +1803,10 @@ function render(data) {
 
   renderProjects(projects);
   renderMCPList(mcpList);
+  if (data.mcp_settings) {
+    const inc = document.getElementById('mcpIncludeBuiltin');
+    if (inc) inc.checked = !!data.mcp_settings.include_agent_tools;
+  }
   if (data.permissions) loadPermissionsFromServer(data.permissions);
   renderSessions(projects, sessions);
   renderProcs(procs);
@@ -1794,6 +1859,8 @@ function renderMCPList(servers) {
   document.getElementById('mcpMetricEnabled').textContent = enabled;
   document.getElementById('mcpMetricRunning').textContent = running;
   document.getElementById('mcpMetricTools').textContent = totalTools;
+  const hubEp = document.getElementById('mcpHubEndpoint');
+  if (hubEp) hubEp.textContent = location.origin + '/mcp';
 
   if (!total) {
     document.getElementById('mcpWrap').innerHTML = `
@@ -1813,14 +1880,16 @@ function renderMCPList(servers) {
           <th>目标配置</th>
           <th>状态</th>
           <th>工具</th>
+          <th>暴露方式</th>
           <th>启用</th>
-          <th style="width:260px;">操作</th>
+          <th style="width:240px;">操作</th>
         </tr>
       </thead>
       <tbody>
         ${currentMCPServers.map(s => {
           const cfg = s.config || {};
           const isHTTP = cfg.transport === 'http';
+          const isAgg = cfg.aggregate !== false;
           const target = isHTTP
             ? (cfg.url || '-')
             : [cfg.command || ''].concat(cfg.args || []).join(' ').trim();
@@ -1829,6 +1898,9 @@ function renderMCPList(servers) {
           else if (s.last_error) stHTML = `<span class="status-inline err" title="${esc(s.last_error)}"><span class="dot err"></span>异常</span>`;
           else if (s.running) stHTML = '<span class="status-inline ok"><span class="dot ok"></span>运行中</span>';
           else stHTML = '<span class="status-inline muted"><span class="dot"></span>待机</span>';
+          const modeHTML = !cfg.enabled
+            ? '<span style="color:var(--text-muted);">-</span>'
+            : `<button type="button" class="mode-btn ${isAgg ? 'agg' : ''}" title="点击切换：聚合 / 独立" onclick="toggleMCPAggregate('${esc(cfg.name)}', ${!isAgg})">${isAgg ? '聚合' : '独立'}</button>`;
           return `
             <tr>
               <td>
@@ -1839,6 +1911,7 @@ function renderMCPList(servers) {
               <td><span class="path-pill" title="${esc(target)}">${esc(target)}</span></td>
               <td>${stHTML}</td>
               <td class="num">${s.tool_count || 0}</td>
+              <td>${modeHTML}</td>
               <td>
                 <label class="switch">
                   <input type="checkbox" ${cfg.enabled ? 'checked' : ''} onchange="toggleMCPEnabled('${esc(cfg.name)}', this.checked)" />
@@ -1875,6 +1948,7 @@ function openMCPFormModal(editName) {
     document.getElementById('mcpFormTitle').textContent = '新增 MCP 服务';
     document.getElementById('mName').readOnly = false;
     document.getElementById('mEnabled').checked = true;
+    document.getElementById('mAggregate').checked = true;
     setMCPTransport('stdio');
   } else {
     const item = currentMCPServers.find(s => s.config && s.config.name === editName);
@@ -1895,6 +1969,7 @@ function openMCPFormModal(editName) {
     document.getElementById('mTimeout').value = cfg.timeout_sec || '';
     document.getElementById('mDesc').value = cfg.description || '';
     document.getElementById('mEnabled').checked = !!cfg.enabled;
+    document.getElementById('mAggregate').checked = cfg.aggregate !== false;
   }
   document.getElementById('mcpFormModal').classList.add('open');
 }
@@ -1932,6 +2007,7 @@ document.getElementById('mcpForm').addEventListener('submit', async (e) => {
       name: document.getElementById('mName').value.trim(),
       transport: currentMCPTransport,
       enabled: document.getElementById('mEnabled').checked,
+      aggregate: document.getElementById('mAggregate').checked,
       description: document.getElementById('mDesc').value.trim(),
       tool_prefix: document.getElementById('mPrefix').value.trim(),
       timeout_sec: parseInt(document.getElementById('mTimeout').value, 10) || 0,
@@ -1958,6 +2034,24 @@ async function toggleMCPEnabled(name, enabled) {
   try {
     await api('PUT', '/mcp', Object.assign({}, item.config, { enabled }));
     toast(enabled ? '已启用' : '已停用');
+    await refreshAll();
+  } catch (err) { toast(err.message, true); await refreshAll(); }
+}
+
+async function toggleMCPAggregate(name, aggregate) {
+  const item = currentMCPServers.find(s => s.config && s.config.name === name);
+  if (!item) return;
+  try {
+    await api('PUT', '/mcp', Object.assign({}, item.config, { aggregate }));
+    toast(aggregate ? '已切换为聚合' : '已切换为独立');
+    await refreshAll();
+  } catch (err) { toast(err.message, true); await refreshAll(); }
+}
+
+async function toggleMCPIncludeBuiltin(include_agent_tools) {
+  try {
+    await api('PUT', '/mcp/settings', { include_agent_tools });
+    toast(include_agent_tools ? '/mcp 已包含 Agent 内置工具' : '/mcp 仅聚合外部 MCP');
     await refreshAll();
   } catch (err) { toast(err.message, true); await refreshAll(); }
 }

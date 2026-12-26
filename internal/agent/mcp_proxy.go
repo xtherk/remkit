@@ -306,6 +306,7 @@ func (a *Agent) MCPAdminImport(raw []byte) ([]protocol.MCPServerAdminView, error
 			Description string            `json:"description,omitempty"`
 			ToolPrefix  string            `json:"tool_prefix,omitempty"`
 			Enabled     *bool             `json:"enabled,omitempty"`
+			Aggregate   *bool             `json:"aggregate,omitempty"`
 			TimeoutSec  int               `json:"timeout_sec,omitempty"`
 		} `json:"mcpServers"`
 	}
@@ -340,6 +341,7 @@ func (a *Agent) MCPAdminImport(raw []byte) ([]protocol.MCPServerAdminView, error
 			Name:        name,
 			Transport:   transport,
 			Enabled:     enabled,
+			Aggregate:   spec.Aggregate,
 			Description: spec.Description,
 			ToolPrefix:  spec.ToolPrefix,
 			TimeoutSec:  spec.TimeoutSec,
@@ -385,8 +387,37 @@ func (a *Agent) MCPList() *protocol.MCPListResult {
 	return &protocol.MCPListResult{Servers: out}
 }
 
-// MCPTools handles the `mcp.tools` JSON-RPC method, aggregating tools across all enabled
-// and permitted upstream MCP servers.
+// MCPHubSettings returns the current aggregated /mcp endpoint settings.
+func (a *Agent) MCPHubSettings() protocol.MCPHubSettings {
+	a.mu.RLock()
+	s := a.mcpHub
+	a.mu.RUnlock()
+	return s
+}
+
+// SetMCPHubSettings updates aggregated /mcp endpoint settings and persists them to agent.json.
+func (a *Agent) SetMCPHubSettings(s protocol.MCPHubSettings) (protocol.MCPHubSettings, error) {
+	a.mu.Lock()
+	a.mcpHub = s
+	var err error
+	if a.configPath != "" {
+		var fc *FileConfig
+		fc, _, err = LoadFileConfig(a.configPath, false)
+		if err == nil {
+			cp := s
+			fc.MCPHub = &cp
+			err = SaveFileConfig(a.configPath, fc)
+		}
+	}
+	a.mu.Unlock()
+	if err != nil {
+		return s, internalErr(fmt.Sprintf("persist mcp_hub: %v", err))
+	}
+	return s, nil
+}
+
+// MCPTools handles the `mcp.tools` JSON-RPC method, aggregating tools across all enabled,
+// aggregated, and permitted upstream MCP servers.
 func (a *Agent) MCPTools(ctx context.Context) (*protocol.MCPToolsResult, error) {
 	perms := a.Permissions()
 	servers := a.mcpProxy.all()
@@ -401,7 +432,7 @@ func (a *Agent) MCPTools(ctx context.Context) (*protocol.MCPToolsResult, error) 
 	var allTools []protocol.MCPTool
 	for _, s := range servers {
 		cfg := s.configCopy()
-		if !cfg.Enabled || !perms.Allows("mcp."+cfg.Name) {
+		if !cfg.Enabled || !cfg.IsAggregated() || !perms.Allows("mcp."+cfg.Name) {
 			statuses = append(statuses, s.status())
 			continue
 		}
@@ -477,10 +508,32 @@ func (a *Agent) MCPCall(ctx context.Context, p protocol.MCPCallParams) (*protoco
 // ---- Direct Streamable HTTP MCP Forwarding Endpoints (/mcp and /mcp/<name>) ----
 
 func (a *Agent) handleMCPProxyHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodDelete {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed; use POST with JSON-RPC 2.0", http.StatusMethodNotAllowed)
 		return
 	}
+
+	// Determine target: /mcp (or /mcp/) for aggregated hub, or /mcp/<server_name> for single-server forwarding.
+	sub := strings.TrimPrefix(r.URL.Path, protocol.MCPProxyPath)
+	sub = strings.Trim(sub, "/")
+
+	// When aggregated /mcp is requested with IncludeAgentTools enabled, delegate to the
+	// unified built-in MCP server (which exposes built-in remote_* + CUA + aggregated upstream MCPs).
+	if sub == "" {
+		a.mu.RLock()
+		includeBuiltin := a.mcpHub.IncludeAgentTools
+		builtinH := a.builtinMCPHandler
+		a.mu.RUnlock()
+		if includeBuiltin && builtinH != nil {
+			builtinH.ServeHTTP(w, r)
+			return
+		}
+	}
+
 	defer r.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(r.Body, 32*1024*1024))
@@ -508,10 +561,6 @@ func (a *Agent) handleMCPProxyHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-
-	// Determine target: /mcp (aggregated hub) or /mcp/<server_name> (single upstream server)
-	sub := strings.TrimPrefix(r.URL.Path, protocol.MCPProxyPath)
-	sub = strings.Trim(sub, "/")
 
 	writeOK := func(result any) {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -837,6 +886,7 @@ func (u *mcpUpstream) status() protocol.MCPServerStatus {
 		Name:        u.cfg.Name,
 		Transport:   u.cfg.Transport,
 		Enabled:     u.cfg.Enabled,
+		Aggregated:  u.cfg.IsAggregated(),
 		Running:     u.isRunningLocked(),
 		ToolCount:   len(u.cachedTools),
 		ToolPrefix:  u.cfg.EffectiveToolPrefix(),

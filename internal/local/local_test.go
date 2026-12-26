@@ -79,7 +79,7 @@ func TestInteractiveShellAndGateway(t *testing.T) {
 		t.Fatalf("unexpected gateway RPC body: %s", string(rawRPC))
 	}
 
-	// Streamable HTTP MCP via gateway /mcp
+	// Streamable HTTP MCP via gateway /mcp and /mcp/
 	mcpBody := `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`
 	mcpResp, err := http.Post(gwSrv.URL+"/mcp", "application/json", strings.NewReader(mcpBody))
 	if err != nil || mcpResp.StatusCode != http.StatusOK {
@@ -89,5 +89,16 @@ func TestInteractiveShellAndGateway(t *testing.T) {
 	_ = mcpResp.Body.Close()
 	if !strings.Contains(string(rawMCP), "remote_bash") || !strings.Contains(string(rawMCP), "remote_edit") {
 		t.Fatalf("unexpected gateway /mcp body: %s", string(rawMCP))
+	}
+
+	// Trailing slash /mcp/ also works as aggregated MCP
+	mcpSlashResp, err := http.Post(gwSrv.URL+"/mcp/", "application/json", strings.NewReader(mcpBody))
+	if err != nil || mcpSlashResp.StatusCode != http.StatusOK {
+		t.Fatalf("gateway /mcp/ failed: %v", err)
+	}
+	rawSlashMCP, _ := io.ReadAll(mcpSlashResp.Body)
+	_ = mcpSlashResp.Body.Close()
+	if !strings.Contains(string(rawSlashMCP), "remote_bash") {
+		t.Fatalf("unexpected gateway /mcp/ body: %s", string(rawSlashMCP))
 	}
 }

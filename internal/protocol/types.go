@@ -633,6 +633,7 @@ type MCPServerConfig struct {
 	Name        string            `json:"name"`
 	Transport   string            `json:"transport"` // "stdio" (default) | "http"
 	Enabled     bool              `json:"enabled"`
+	Aggregate   *bool             `json:"aggregate,omitempty"` // include in aggregated /mcp & remkit mcp (defaults to true)
 	Description string            `json:"description,omitempty"`
 	ToolPrefix  string            `json:"tool_prefix,omitempty"` // defaults to "remote_mcp_<name>_"
 	TimeoutSec  int               `json:"timeout_sec,omitempty"` // default 60
@@ -648,6 +649,19 @@ type MCPServerConfig struct {
 	Headers map[string]string `json:"headers,omitempty"`
 }
 
+// IsAggregated reports whether this server's tools are included in aggregated /mcp and remkit mcp.
+func (c MCPServerConfig) IsAggregated() bool {
+	if c.Aggregate == nil {
+		return true
+	}
+	return *c.Aggregate
+}
+
+// MCPHubSettings controls behavior of remkit-agent's aggregated /mcp endpoint.
+type MCPHubSettings struct {
+	IncludeAgentTools bool `json:"include_agent_tools"`
+}
+
 // EffectiveToolPrefix returns the MCP tool name prefix used when aggregating tools.
 func (c MCPServerConfig) EffectiveToolPrefix() string {
 	if c.ToolPrefix != "" {
@@ -661,6 +675,7 @@ type MCPServerStatus struct {
 	Name        string `json:"name"`
 	Transport   string `json:"transport"`
 	Enabled     bool   `json:"enabled"`
+	Aggregated  bool   `json:"aggregated"`
 	Running     bool   `json:"running"`
 	ToolCount   int    `json:"tool_count"`
 	ToolPrefix  string `json:"tool_prefix"`

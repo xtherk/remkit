@@ -1358,7 +1358,9 @@ func runMCP(ctx context.Context, g globalOpts, args []string) error {
 		sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		mux := http.NewServeMux()
-		mux.Handle("/mcp", srv)
+		mcpH := local.MCPHTTPHandler(c)
+		mux.Handle("/mcp", mcpH)
+		mux.Handle("/mcp/", mcpH)
 		httpSrv := &http.Server{
 			Addr:              *listen,
 			Handler:           mux,

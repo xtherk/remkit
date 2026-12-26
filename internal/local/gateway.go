@@ -6,19 +6,66 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"remkit/internal/client"
 	"remkit/internal/mcp"
 	"remkit/internal/protocol"
 )
 
+// MCPHTTPHandler returns an HTTP handler exposing:
+//   - POST /mcp (or /mcp/)      : aggregated MCP (remote agent built-in + CUA + aggregated upstream MCPs)
+//   - POST /mcp/<server_name>   : direct pass-through to the remote agent's /mcp/<server_name>
+func MCPHTTPHandler(c *client.Client) http.Handler {
+	mcpSrv := mcp.NewServer(c, nil, nil)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sub := strings.Trim(strings.TrimPrefix(r.URL.Path, protocol.MCPProxyPath), "/")
+		if sub == "" {
+			if r.Method == http.MethodDelete {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			mcpSrv.ServeHTTP(w, r)
+			return
+		}
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed; use POST with JSON-RPC 2.0", http.StatusMethodNotAllowed)
+			return
+		}
+		defer r.Body.Close()
+		body, err := io.ReadAll(io.LimitReader(r.Body, 32*1024*1024))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		respBody, status, ct, err := c.ForwardMCPHTTP(r.Context(), sub, body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		if ct != "" {
+			w.Header().Set("Content-Type", ct)
+		}
+		if status == 0 {
+			status = http.StatusOK
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write(respBody)
+	})
+}
+
 // GatewayHandler creates a local loopback HTTP handler pre-authenticated to a remote agent.
 // It exposes:
 //   - GET  /healthz      : local gateway status + remote ping
 //   - POST /api/v1/rpc   : JSON-RPC 2.0 proxy to the remote agent (no token needed on localhost)
-//   - POST /mcp          : Streamable HTTP MCP endpoint for HTTP-based AI clients
+//   - POST /mcp          : Streamable HTTP aggregated MCP endpoint for HTTP-based AI clients
+//   - POST /mcp/<name>   : Direct Streamable HTTP proxy to a specific forwarded upstream MCP server
 func GatewayHandler(c *client.Client) http.Handler {
-	mcpSrv := mcp.NewServer(c, nil, nil)
+	mcpHandler := MCPHTTPHandler(c)
 	mux := http.NewServeMux()
 
 	mux.HandleFunc(protocol.HealthEndpoint, func(w http.ResponseWriter, r *http.Request) {
@@ -116,6 +163,7 @@ func GatewayHandler(c *client.Client) http.Handler {
 		_, _ = w.Write(data)
 	})
 
-	mux.Handle("/mcp", mcpSrv)
+	mux.Handle(protocol.MCPProxyPath, mcpHandler)
+	mux.Handle(protocol.MCPProxyPath+"/", mcpHandler)
 	return mux
 }

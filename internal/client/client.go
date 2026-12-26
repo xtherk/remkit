@@ -28,6 +28,7 @@ type Options struct {
 	Insecure       bool
 	TLSFingerprint string
 	Timeout        time.Duration
+	Transport      http.RoundTripper // Optional custom RoundTripper (e.g. in-process handler)
 }
 
 // Client invokes remote tools on a remkit-agent instance.
@@ -52,14 +53,18 @@ func New(opts Options) (*Client, error) {
 		timeout = 5 * time.Minute
 	}
 
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.TLSClientConfig = security.ClientTLSConfig(opts.Insecure, opts.TLSFingerprint)
+	var rt http.RoundTripper = opts.Transport
+	if rt == nil {
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.TLSClientConfig = security.ClientTLSConfig(opts.Insecure, opts.TLSFingerprint)
+		rt = tr
+	}
 
 	return &Client{
 		baseURL: host,
 		token:   opts.Token,
 		http: &http.Client{
-			Transport: transport,
+			Transport: rt,
 			Timeout:   timeout,
 		},
 	}, nil
@@ -552,4 +557,31 @@ func (c *Client) MCPCall(ctx context.Context, p protocol.MCPCallParams) (*protoc
 	var res protocol.MCPCallResult
 	err := c.Call(ctx, "mcp.call", p, &res)
 	return &res, err
+}
+
+// ForwardMCPHTTP forwards a raw Streamable HTTP JSON-RPC request to the remote agent's
+// /mcp (when serverName == "") or /mcp/<serverName> endpoint.
+func (c *Client) ForwardMCPHTTP(ctx context.Context, serverName string, body []byte) ([]byte, int, string, error) {
+	path := protocol.MCPProxyPath
+	if s := strings.Trim(strings.TrimSpace(serverName), "/"); s != "" {
+		path += "/" + url.PathEscape(s)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, 0, "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 32*1024*1024))
+	if err != nil {
+		return nil, resp.StatusCode, resp.Header.Get("Content-Type"), err
+	}
+	return data, resp.StatusCode, resp.Header.Get("Content-Type"), nil
 }

@@ -37,6 +37,7 @@ func (a *Agent) registerWebRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(protocol.AdminPrefix+"/mcp/restart", a.requireAuth(a.handleAdminMCPRestart))
 	mux.HandleFunc(protocol.AdminPrefix+"/mcp/call", a.requireAuth(a.handleAdminMCPCall))
 	mux.HandleFunc(protocol.AdminPrefix+"/mcp/import", a.requireAuth(a.handleAdminMCPImport))
+	mux.HandleFunc(protocol.AdminPrefix+"/mcp/settings", a.requireAuth(a.handleAdminMCPSettings))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -72,8 +73,9 @@ func (a *Agent) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		"projects":    a.ProjectList(),
 		"sessions":    a.SessionList(),
 		"processes":   a.AllProcesses(),
-		"permissions": a.PermissionsView(r.Context()),
-		"mcp":         a.MCPAdminList(),
+		"permissions":  a.PermissionsView(r.Context()),
+		"mcp":          a.MCPAdminList(),
+		"mcp_settings": a.MCPHubSettings(),
 	})
 }
 
@@ -378,4 +380,28 @@ func (a *Agent) handleAdminMCPImport(w http.ResponseWriter, r *http.Request) {
 		"imported": imported,
 		"servers":  a.MCPAdminList(),
 	})
+}
+
+func (a *Agent) handleAdminMCPSettings(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, a.MCPHubSettings())
+
+	case http.MethodPut, http.MethodPost:
+		defer r.Body.Close()
+		var s protocol.MCPHubSettings
+		if err := json.NewDecoder(r.Body).Decode(&s); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		updated, err := a.SetMCPHubSettings(s)
+		if err != nil {
+			writeAdminErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, updated)
+
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
 }

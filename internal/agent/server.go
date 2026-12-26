@@ -35,6 +35,7 @@ type Config struct {
 	CUABin         string                     // Optional explicit path to open-computer-use (ocu) binary
 	Permissions    *protocol.ToolPermissions  // Optional initial global tool permissions (defaults to full access)
 	MCPServers     []protocol.MCPServerConfig // Optional upstream MCP servers to forward
+	MCPHub         *protocol.MCPHubSettings   // Optional settings for aggregated /mcp endpoint
 }
 
 // Agent executes local filesystem, search, process, and shell operations on the host.
@@ -46,9 +47,11 @@ type Agent struct {
 	webUI          bool
 	screenEnabled  bool
 	screen         screenBackend
-	cua            *cuaBridge
-	mcpProxy       *mcpProxyManager
-	permissions    protocol.ToolPermissions
+	cua               *cuaBridge
+	mcpProxy          *mcpProxyManager
+	mcpHub            protocol.MCPHubSettings
+	builtinMCPHandler http.Handler
+	permissions       protocol.ToolPermissions
 	projects       map[string]*projectEntry
 	defaultProject string
 	sessions       map[string]*sessionEntry
@@ -74,6 +77,10 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.Permissions != nil {
 		perms = cfg.Permissions.Normalize()
 	}
+	mcpHub := protocol.MCPHubSettings{IncludeAgentTools: true}
+	if cfg.MCPHub != nil {
+		mcpHub = *cfg.MCPHub
+	}
 	a := &Agent{
 		name:          strings.TrimSpace(cfg.Name),
 		description:   strings.TrimSpace(cfg.Description),
@@ -82,6 +89,7 @@ func New(cfg Config) (*Agent, error) {
 		screenEnabled: screenEnabled,
 		cua:           newCUABridge(cuaEnabled, cfg.CUABin),
 		mcpProxy:      newMCPProxyManager(cfg.MCPServers),
+		mcpHub:        mcpHub,
 		permissions:   perms,
 		sessions:      make(map[string]*sessionEntry),
 		token:         cfg.Token,
@@ -115,6 +123,14 @@ func (a *Agent) DefaultProjectName() string {
 	return a.defaultProject
 }
 
+// SetBuiltinMCPHandler attaches an in-process MCP HTTP handler (exposing built-in remote_*
+// + CUA + aggregated upstream MCP tools) used when POST /mcp has IncludeAgentTools enabled.
+func (a *Agent) SetBuiltinMCPHandler(h http.Handler) {
+	a.mu.Lock()
+	a.builtinMCPHandler = h
+	a.mu.Unlock()
+}
+
 // Handler returns the HTTP handler serving Web UI, Admin API, RPC, file transfer, and health endpoints.
 func (a *Agent) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -142,6 +158,8 @@ func (a *Agent) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 		token := ""
 		if strings.HasPrefix(auth, "Bearer ") {
 			token = strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+		} else if q := strings.TrimSpace(r.URL.Query().Get("token")); q != "" {
+			token = q
 		}
 		if !security.ValidateToken(a.token, token) {
 			w.Header().Set("Content-Type", "application/json")

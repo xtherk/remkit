@@ -129,6 +129,10 @@ func (s *Server) Serve(ctx context.Context) error {
 
 // ServeHTTP exposes MCP over Streamable HTTP (POST JSON-RPC 2.0) for HTTP-based MCP clients.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodDelete {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed; use POST with JSON-RPC 2.0", http.StatusMethodNotAllowed)
 		return

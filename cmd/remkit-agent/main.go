@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -15,6 +17,8 @@ import (
 	"time"
 
 	"remkit/internal/agent"
+	"remkit/internal/client"
+	"remkit/internal/mcp"
 	"remkit/internal/protocol"
 	"remkit/internal/security"
 )
@@ -207,9 +211,17 @@ func main() {
 		CUABin:         settings.CUABin,
 		Permissions:    &settings.Permissions,
 		MCPServers:     settings.MCPServers,
+		MCPHub:         &settings.MCPHub,
 	})
 	if err != nil {
 		log.Fatalf("initialize agent: %v", err)
+	}
+	if inProcClient, cerr := client.New(client.Options{
+		Host:      "http://remkit-agent.local",
+		Token:     settings.Token,
+		Transport: inProcessRoundTripper{handler: ag.Handler()},
+	}); cerr == nil {
+		ag.SetBuiltinMCPHandler(mcp.NewServer(inProcClient, nil, nil))
 	}
 
 	var tlsCfg *tls.Config
@@ -392,3 +404,33 @@ func isLoopbackListen(addr string) bool {
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
 }
+
+// inProcessRoundTripper invokes an http.Handler directly in memory without opening sockets.
+type inProcessRoundTripper struct {
+	handler http.Handler
+}
+
+func (rt inProcessRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	rec := &inProcessResponseWriter{
+		header: make(http.Header),
+		status: http.StatusOK,
+	}
+	rt.handler.ServeHTTP(rec, req)
+	return &http.Response{
+		StatusCode: rec.status,
+		Status:     fmt.Sprintf("%d %s", rec.status, http.StatusText(rec.status)),
+		Header:     rec.header,
+		Body:       io.NopCloser(bytes.NewReader(rec.buf.Bytes())),
+		Request:    req,
+	}, nil
+}
+
+type inProcessResponseWriter struct {
+	header http.Header
+	buf    bytes.Buffer
+	status int
+}
+
+func (w *inProcessResponseWriter) Header() http.Header         { return w.header }
+func (w *inProcessResponseWriter) WriteHeader(code int)        { w.status = code }
+func (w *inProcessResponseWriter) Write(p []byte) (int, error) { return w.buf.Write(p) }

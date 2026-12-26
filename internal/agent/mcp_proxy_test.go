@@ -261,4 +261,56 @@ func TestMCPProxyStdioAndHTTPForwarding(t *testing.T) {
 	if _, err := cli.MCPCall(ctx, protocol.MCPCallParams{Server: "demo-http", Tool: "echo_query", Arguments: json.RawMessage(`{"q":"ok"}`)}); err != nil {
 		t.Fatalf("expected demo-http still allowed, got: %v", err)
 	}
+
+	// 9. Verify aggregate=false keeps single-server /mcp/demo-http working while excluding from aggregated /mcp & mcp.tools
+	if _, err := ag.SetPermissions(protocol.ToolPermissions{}); err != nil {
+		t.Fatal(err)
+	}
+	noAgg := false
+	if _, err := ag.MCPAdminUpsert(protocol.MCPServerConfig{
+		Name:      "demo-http",
+		Transport: "http",
+		Enabled:   true,
+		Aggregate: &noAgg,
+		URL:       upstreamHTTP.URL,
+	}, true, false); err != nil {
+		t.Fatal(err)
+	}
+	toolsAfterNoAgg, err := cli.MCPTools(ctx)
+	if err != nil {
+		t.Fatalf("cli.MCPTools after aggregate=false: %v", err)
+	}
+	for _, tl := range toolsAfterNoAgg.Tools {
+		if tl.Server == "demo-http" {
+			t.Fatalf("expected demo-http excluded from aggregated mcp.tools when aggregate=false")
+		}
+	}
+	// Single-server /mcp/demo-http still forwards directly (also testing ?token= query auth & trailing slash on /mcp/)
+	qReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/mcp/demo-http?token="+token, bytes.NewReader([]byte(`{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"echo_query","arguments":{"q":"standalone"}}}`)))
+	qReq.Header.Set("Content-Type", "application/json")
+	qResp, err := http.DefaultClient.Do(qReq)
+	if err != nil || qResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /mcp/demo-http?token=... failed: err=%v resp=%v", err, qResp)
+	}
+	var qBody bytes.Buffer
+	_, _ = qBody.ReadFrom(qResp.Body)
+	qResp.Body.Close()
+	if !strings.Contains(qBody.String(), "http-echo:standalone") {
+		t.Fatalf("expected standalone /mcp/demo-http response, got: %s", qBody.String())
+	}
+
+	// 10. Verify /mcp/ trailing slash & MCPHubSettings toggle
+	slashRes := postDirectMCP("/mcp/", map[string]any{"jsonrpc": "2.0", "id": 21, "method": "tools/list"})
+	rawSlash, _ := json.Marshal(slashRes)
+	if !strings.Contains(string(rawSlash), "remote_mcp_demo-stdio_list_apps") || strings.Contains(string(rawSlash), "demo-http") {
+		t.Fatalf("unexpected /mcp/ response: %s", string(rawSlash))
+	}
+	setResp := adminDo(http.MethodPut, protocol.AdminPrefix+"/mcp/settings", protocol.MCPHubSettings{IncludeAgentTools: false})
+	if setResp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT /admin/mcp/settings status=%d", setResp.StatusCode)
+	}
+	setResp.Body.Close()
+	if ag.MCPHubSettings().IncludeAgentTools {
+		t.Fatalf("expected IncludeAgentTools=false after update")
+	}
 }

@@ -29,6 +29,7 @@ type FileConfig struct {
 	CUABin         string                   `json:"cua_bin,omitempty"`
 	Permissions    *protocol.ToolPermissions `json:"permissions,omitempty"`
 	MCPServers     []protocol.MCPServerConfig `json:"mcp_servers,omitempty"`
+	MCPHub         *protocol.MCPHubSettings  `json:"mcp_hub,omitempty"`
 	TLSSelfSigned  *bool                    `json:"tls_self_signed,omitempty"`
 	TLSHosts       []string                 `json:"tls_hosts,omitempty"`
 	TLSCert        string                   `json:"tls_cert,omitempty"`
@@ -53,6 +54,7 @@ type RuntimeSettings struct {
 	CUABin         string
 	Permissions    protocol.ToolPermissions
 	MCPServers     []protocol.MCPServerConfig
+	MCPHub         protocol.MCPHubSettings
 	TLSSelfSigned  bool
 	TLSHosts       []string
 	TLSCert        string
@@ -153,6 +155,9 @@ func MergeRuntimeSettings(fc *FileConfig, getenv func(string) string, cli CLIOve
 		WebUI:  true,
 		Screen: true,
 		CUA:    true,
+		MCPHub: protocol.MCPHubSettings{
+			IncludeAgentTools: true,
+		},
 	}
 
 	// 2. agent.json
@@ -200,6 +205,9 @@ func MergeRuntimeSettings(fc *FileConfig, getenv func(string) string, cli CLIOve
 	}
 	if len(fc.MCPServers) > 0 {
 		s.MCPServers = append([]protocol.MCPServerConfig(nil), fc.MCPServers...)
+	}
+	if fc.MCPHub != nil {
+		s.MCPHub = *fc.MCPHub
 	}
 	if fc.TLSSelfSigned != nil {
 		s.TLSSelfSigned = *fc.TLSSelfSigned
