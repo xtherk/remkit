@@ -13,6 +13,7 @@ Check which interface is available in your current environment:
 
 - **MCP mode (preferred when `remote_*` tools are present)**: Use `remote_projects`, `remote_session_create`, `remote_read`, `remote_edit`, `remote_bash`, `remote_screenshot`, and (when available) `remote_cua_*`. See [references/mcp.md](references/mcp.md) for the tool catalog and [references/cua.md](references/cua.md) for remote desktop automation.
 - **CLI mode (when MCP tools are absent, using local shell)**: Invoke `remkit` commands with `--json` for structured results. See [references/cli.md](references/cli.md) for exact flags and multiline edit idioms, and [references/cua.md](references/cua.md) for `remkit cua`.
+- **Installation, initialization & service setup**: When asked to deploy, configure `agent.json`/`config.json`, resolve port conflicts, register/uninstall background auto-start services, or wire Codex/Claude Code MCP configs, follow [references/setup.md](references/setup.md).
 
 ## 2. Standard Operating Loop
 

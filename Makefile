@@ -7,12 +7,13 @@ sync-skill:
 	@cp docs/AI-CLI-GUIDE.md skills/remkit/references/cli.md
 	@cp docs/AI-MCP-GUIDE.md skills/remkit/references/mcp.md
 	@cp docs/AI-CUA-GUIDE.md skills/remkit/references/cua.md
+	@cp docs/AI-SETUP-GUIDE.md skills/remkit/references/setup.md
 
 build: sync-skill
 	@mkdir -p $(DIST)/docs $(DIST)/skills
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o $(DIST)/remkit ./cmd/remkit
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o $(DIST)/remkit-agent ./cmd/remkit-agent
-	cp docs/AI-CLI-GUIDE.md docs/AI-MCP-GUIDE.md docs/AI-CUA-GUIDE.md $(DIST)/docs/
+	cp docs/AI-CLI-GUIDE.md docs/AI-MCP-GUIDE.md docs/AI-CUA-GUIDE.md docs/AI-SETUP-GUIDE.md $(DIST)/docs/
 	rm -rf $(DIST)/skills/remkit && cp -r skills/remkit $(DIST)/skills/remkit
 
 build-all: sync-skill
@@ -48,7 +49,7 @@ build-all: sync-skill
 				cp bin/ocu.exe "$$OUT/open-computer-use.exe"; \
 			fi; \
 		fi; \
-		cp docs/AI-CLI-GUIDE.md docs/AI-MCP-GUIDE.md docs/AI-CUA-GUIDE.md "$$OUT/docs/"; \
+		cp docs/AI-CLI-GUIDE.md docs/AI-MCP-GUIDE.md docs/AI-CUA-GUIDE.md docs/AI-SETUP-GUIDE.md "$$OUT/docs/"; \
 		rm -rf "$$OUT/skills/remkit" && cp -r skills/remkit "$$OUT/skills/remkit"; \
 	done
 

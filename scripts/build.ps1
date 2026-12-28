@@ -60,9 +60,10 @@ function Resolve-Targets {
 $SkillRefs = Join-Path $Root "skills\remkit\references"
 New-Item -ItemType Directory -Force -Path $SkillRefs | Out-Null
 $DocToSkillMap = @{
-    "AI-CLI-GUIDE.md" = "cli.md"
-    "AI-MCP-GUIDE.md" = "mcp.md"
-    "AI-CUA-GUIDE.md" = "cua.md"
+    "AI-CLI-GUIDE.md"   = "cli.md"
+    "AI-MCP-GUIDE.md"   = "mcp.md"
+    "AI-CUA-GUIDE.md"   = "cua.md"
+    "AI-SETUP-GUIDE.md" = "setup.md"
 }
 foreach ($docName in $DocToSkillMap.Keys) {
     $srcDoc = Join-Path $Root "docs\$docName"

@@ -14,6 +14,7 @@ mkdir -p "$SKILL_REFS"
 [ -f "$ROOT/docs/AI-CLI-GUIDE.md" ] && cp -f "$ROOT/docs/AI-CLI-GUIDE.md" "$SKILL_REFS/cli.md"
 [ -f "$ROOT/docs/AI-MCP-GUIDE.md" ] && cp -f "$ROOT/docs/AI-MCP-GUIDE.md" "$SKILL_REFS/mcp.md"
 [ -f "$ROOT/docs/AI-CUA-GUIDE.md" ] && cp -f "$ROOT/docs/AI-CUA-GUIDE.md" "$SKILL_REFS/cua.md"
+[ -f "$ROOT/docs/AI-SETUP-GUIDE.md" ] && cp -f "$ROOT/docs/AI-SETUP-GUIDE.md" "$SKILL_REFS/setup.md"
 
 bundle_cua() {
     local goos="$1"
@@ -119,7 +120,7 @@ build_target() {
 
     # Bundle AI guides (docs/) and Agent Skill (skills/remkit/)
     mkdir -p "$out_dir/docs" "$out_dir/skills"
-    for doc in AI-CLI-GUIDE.md AI-MCP-GUIDE.md AI-CUA-GUIDE.md; do
+    for doc in AI-CLI-GUIDE.md AI-MCP-GUIDE.md AI-CUA-GUIDE.md AI-SETUP-GUIDE.md; do
         [ -f "$ROOT/docs/$doc" ] && cp -f "$ROOT/docs/$doc" "$out_dir/docs/$doc"
     done
     rm -rf "$out_dir/skills/remkit"
