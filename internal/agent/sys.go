@@ -37,14 +37,19 @@ func (a *Agent) SysInfo() *protocol.SysInfoResult {
 	}
 
 	a.mu.RLock()
-	defName, projList := a.snapshotProjectsLocked()
+	defName, projList := a.snapshotProjectsLocked(false)
 	defProj := a.projects[defName]
-	activeSessions := len(a.sessions)
+	activeSessions := 0
+	for _, se := range a.sessions {
+		if a.isProjectEnabledLocked(se.info.Project) {
+			activeSessions++
+		}
+	}
 	a.mu.RUnlock()
 
 	projPath := ""
 	sandbox := false
-	if defProj != nil {
+	if defProj != nil && !defProj.cfg.Disabled {
 		projPath = defProj.cfg.Path
 		sandbox = defProj.cfg.Sandbox
 	}

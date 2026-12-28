@@ -38,8 +38,9 @@ func (a *Agent) resolveScope(scope protocol.ScopeParams) (*execScope, *protocol.
 	if sid := strings.TrimSpace(scope.SessionID); sid != "" {
 		a.mu.RLock()
 		sess, ok := a.sessions[sid]
+		enabled := ok && a.isProjectEnabledLocked(sess.info.Project)
 		a.mu.RUnlock()
-		if !ok {
+		if !ok || !enabled {
 			return nil, notFoundErr(fmt.Sprintf("session %q not found", sid))
 		}
 		sess.mu.Lock()
@@ -66,9 +67,21 @@ func (a *Agent) resolveScope(scope protocol.ScopeParams) (*execScope, *protocol.
 	projName := strings.TrimSpace(scope.Project)
 	if projName == "" {
 		projName = a.defaultProject
+		if projName == "" {
+			return nil, notFoundErr("no enabled project available")
+		}
+		entry, ok := a.projects[projName]
+		if !ok || entry.cfg.Disabled {
+			return nil, notFoundErr("no enabled project available")
+		}
+		return &execScope{
+			label: "project:" + projName,
+			paths: entry.paths,
+			procs: entry.procs,
+		}, nil
 	}
 	entry, ok := a.projects[projName]
-	if !ok {
+	if !ok || entry.cfg.Disabled {
 		return nil, notFoundErr(fmt.Sprintf("project %q not found", projName))
 	}
 	return &execScope{
@@ -85,12 +98,23 @@ func (a *Agent) SessionCreate(p protocol.SessionCreateParams) (*protocol.Session
 	projName := strings.TrimSpace(p.Project)
 	if projName == "" {
 		projName = a.defaultProject
+		if projName == "" {
+			return nil, notFoundErr("no enabled project available")
+		}
+		entry, ok := a.projects[projName]
+		if !ok || entry.cfg.Disabled {
+			return nil, notFoundErr("no enabled project available")
+		}
+		return a.createSessionLocked(entry, p.Label), nil
 	}
 	entry, ok := a.projects[projName]
-	if !ok {
+	if !ok || entry.cfg.Disabled {
 		return nil, notFoundErr(fmt.Sprintf("project %q not found", projName))
 	}
+	return a.createSessionLocked(entry, p.Label), nil
+}
 
+func (a *Agent) createSessionLocked(entry *projectEntry, label string) *protocol.SessionInfo {
 	now := time.Now()
 	id := fmt.Sprintf("sess-%d", a.sessionSeq.Add(1))
 	se := &sessionEntry{
@@ -100,7 +124,7 @@ func (a *Agent) SessionCreate(p protocol.SessionCreateParams) (*protocol.Session
 			Path:      entry.cfg.Path,
 			Cwd:       entry.cfg.Path,
 			Sandbox:   entry.cfg.Sandbox,
-			Label:     strings.TrimSpace(p.Label),
+			Label:     strings.TrimSpace(label),
 			CreatedAt: now,
 			LastUsed:  now,
 		},
@@ -110,13 +134,26 @@ func (a *Agent) SessionCreate(p protocol.SessionCreateParams) (*protocol.Session
 	}
 	a.sessions[id] = se
 	snap := se.snapshot()
-	return &snap, nil
+	return &snap
 }
 
+// SessionList returns active sessions belonging to enabled projects (for remkit clients).
 func (a *Agent) SessionList() *protocol.SessionListResult {
+	return a.sessionList(false)
+}
+
+// AdminSessionList returns all active sessions regardless of project enabled state (for Web Console).
+func (a *Agent) AdminSessionList() *protocol.SessionListResult {
+	return a.sessionList(true)
+}
+
+func (a *Agent) sessionList(includeDisabled bool) *protocol.SessionListResult {
 	a.mu.RLock()
 	list := make([]protocol.SessionInfo, 0, len(a.sessions))
 	for _, se := range a.sessions {
+		if !includeDisabled && !a.isProjectEnabledLocked(se.info.Project) {
+			continue
+		}
 		list = append(list, se.snapshot())
 	}
 	a.mu.RUnlock()
@@ -134,8 +171,9 @@ func (a *Agent) SessionGet(p protocol.SessionIDParams) (*protocol.SessionInfo, e
 	}
 	a.mu.RLock()
 	se, ok := a.sessions[id]
+	enabled := ok && a.isProjectEnabledLocked(se.info.Project)
 	a.mu.RUnlock()
-	if !ok {
+	if !ok || !enabled {
 		return nil, notFoundErr(fmt.Sprintf("session %q not found", id))
 	}
 	snap := se.snapshot()
@@ -149,8 +187,9 @@ func (a *Agent) SessionChdir(p protocol.SessionChdirParams) (*protocol.SessionIn
 	}
 	a.mu.RLock()
 	se, ok := a.sessions[id]
+	enabled := ok && a.isProjectEnabledLocked(se.info.Project)
 	a.mu.RUnlock()
-	if !ok {
+	if !ok || !enabled {
 		return nil, notFoundErr(fmt.Sprintf("session %q not found", id))
 	}
 

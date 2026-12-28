@@ -61,7 +61,13 @@ type ProjectConfig struct {
 	Path        string `json:"path"`
 	Sandbox     bool   `json:"sandbox,omitempty"`
 	Description string `json:"description,omitempty"`
+	Disabled    bool   `json:"disabled,omitempty"`
 	IsDefault   bool   `json:"is_default,omitempty"`
+}
+
+// IsEnabled reports whether this project is open and visible to remkit clients.
+func (p ProjectConfig) IsEnabled() bool {
+	return !p.Disabled
 }
 
 type ProjectListResult struct {
@@ -74,6 +80,7 @@ type ProjectAddParams struct {
 	Path        string `json:"path"`
 	Sandbox     bool   `json:"sandbox,omitempty"`
 	Description string `json:"description,omitempty"`
+	Disabled    bool   `json:"disabled,omitempty"`
 	SetDefault  bool   `json:"set_default,omitempty"`
 }
 
@@ -82,6 +89,7 @@ type ProjectUpdateParams struct {
 	Path        *string `json:"path,omitempty"`
 	Sandbox     *bool   `json:"sandbox,omitempty"`
 	Description *string `json:"description,omitempty"`
+	Disabled    *bool   `json:"disabled,omitempty"`
 	SetDefault  bool    `json:"set_default,omitempty"`
 }
 

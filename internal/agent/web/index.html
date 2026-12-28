@@ -582,6 +582,10 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
 .proj-icon svg { width: 15px; height: 15px; }
 .proj-meta { min-width: 0; }
 .proj-title-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+tr.proj-off .proj-cell,
+tr.proj-off .path-copy-pill { opacity: 0.56; }
+tr.proj-off .proj-title-row strong { color: var(--text-muted); }
+.switch-card.is-disabled { opacity: 0.52; pointer-events: none; }
 
 .path-copy-pill {
   display: inline-flex;
@@ -1280,12 +1284,12 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
               <div class="stat-cell-val" id="projMetricTotal">0</div>
             </div>
             <div class="stat-cell">
-              <div class="stat-cell-lbl">默认项目</div>
-              <div class="stat-cell-val sm-val" id="projMetricDefault" title="">-</div>
+              <div class="stat-cell-lbl">已启用</div>
+              <div class="stat-cell-val" id="projMetricEnabled">0</div>
             </div>
             <div class="stat-cell">
-              <div class="stat-cell-lbl">沙箱隔离</div>
-              <div class="stat-cell-val" id="projMetricSandbox">0</div>
+              <div class="stat-cell-lbl">默认项目</div>
+              <div class="stat-cell-val sm-val" id="projMetricDefault" title="">-</div>
             </div>
             <div class="stat-cell">
               <div class="stat-cell-lbl">活跃会话</div>
@@ -1423,7 +1427,7 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
               <div class="btn-group">
                 <select id="newSessProj" style="width:auto;min-width:136px;padding:6px 10px;"></select>
                 <input id="newSessLabel" type="text" placeholder="标签（可选）" style="width:160px;padding:6px 10px;" />
-                <button type="button" class="btn primary sm" onclick="createSession()">新建 Session</button>
+                <button type="button" id="newSessBtn" class="btn primary sm" onclick="createSession()">新建 Session</button>
               </div>
             </div>
             <div class="card-body flush">
@@ -1476,6 +1480,16 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
         <div class="switch-card-list">
           <label class="switch-card">
             <div>
+              <div class="switch-card-title">启用项目</div>
+              <div class="switch-card-sub">关闭后该项目对 remkit 客户端及 MCP 不可见</div>
+            </div>
+            <span class="switch">
+              <input id="pEnabled" type="checkbox" checked onchange="syncProjModalSwitches()" />
+              <span class="switch-track"></span>
+            </span>
+          </label>
+          <label class="switch-card">
+            <div>
               <div class="switch-card-title">沙箱隔离</div>
               <div class="switch-card-sub">限制文件访问与命令目录在项目根目录内</div>
             </div>
@@ -1484,7 +1498,7 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
               <span class="switch-track"></span>
             </span>
           </label>
-          <label class="switch-card">
+          <label id="pDefaultCard" class="switch-card">
             <div>
               <div class="switch-card-title">设为默认项目</div>
               <div class="switch-card-sub">客户端未指定项目时自动使用该目录</div>
@@ -1859,6 +1873,7 @@ function render(data) {
   const procs = data.processes || [];
   const mcpList = data.mcp || [];
   const running = procs.filter(p => p.status === 'running').length;
+  const projEnabled = projects.filter(p => !p.disabled).length;
   const mcpEnabled = mcpList.filter(s => s.config && s.config.enabled).length;
   const mcpTools = mcpList.reduce((acc, s) => acc + (s.tool_count || 0), 0);
 
@@ -1871,8 +1886,8 @@ function render(data) {
   // Overview KPIs
   document.getElementById('stHost').textContent = info.hostname || '-';
   document.getElementById('stPlatform').textContent = `${info.os || '-'}/${info.arch || '-'} · ${info.num_cpu || 0} CPUs`;
-  document.getElementById('kpiProjCount').textContent = projects.length;
-  document.getElementById('kpiDefaultProj').textContent = info.default_project ? ('默认：' + info.default_project) : '-';
+  document.getElementById('kpiProjCount').textContent = projEnabled < projects.length ? `${projEnabled} / ${projects.length}` : String(projects.length);
+  document.getElementById('kpiDefaultProj').textContent = info.default_project ? ('默认：' + info.default_project) : (projects.length ? '全部已关闭' : '-');
   document.getElementById('kpiMCPCount').textContent = `${mcpEnabled} / ${mcpList.length}`;
   document.getElementById('kpiMCPTools').textContent = `${mcpTools} 工具`;
   document.getElementById('kpiSessProc').textContent = `${sessions.length} / ${procs.length}`;
@@ -1928,7 +1943,9 @@ function render(data) {
   document.getElementById('projCountBadge').textContent = projects.length;
   document.getElementById('sessCountBadge').textContent = sessions.length;
   document.getElementById('procCountBadge').textContent = procs.length;
-  document.getElementById('navProjBadge').textContent = projects.length;
+  const navProjEl = document.getElementById('navProjBadge');
+  navProjEl.textContent = projEnabled < projects.length ? `${projEnabled}/${projects.length}` : String(projects.length);
+  navProjEl.className = 'nav-badge' + (projects.length > 0 && projEnabled === 0 ? ' warn' : '');
   document.getElementById('navSessBadge').textContent = sessions.length;
   document.getElementById('navProcBadge').textContent = running > 0 ? `${running}/${procs.length}` : String(procs.length);
   document.getElementById('navProcBadge').className = 'nav-badge' + (running > 0 ? ' ok' : '');
@@ -1972,18 +1989,18 @@ function renderProjects(projects, sessions) {
   currentSessions = sessions || [];
 
   const total = currentProjects.length;
-  const defProj = currentProjects.find(p => p.is_default);
-  const sandboxCount = currentProjects.filter(p => p.sandbox).length;
+  const enabledCount = currentProjects.filter(p => !p.disabled).length;
+  const defProj = currentProjects.find(p => p.is_default && !p.disabled);
   const sessMap = {};
   currentSessions.forEach(s => {
     if (s.project) sessMap[s.project] = (sessMap[s.project] || 0) + 1;
   });
 
   document.getElementById('projMetricTotal').textContent = total;
+  document.getElementById('projMetricEnabled').textContent = enabledCount;
   const defEl = document.getElementById('projMetricDefault');
   defEl.textContent = defProj ? defProj.name : '-';
   defEl.title = defProj ? `${defProj.name} (${defProj.path})` : '';
-  document.getElementById('projMetricSandbox').textContent = sandboxCount;
   document.getElementById('projMetricSessions').textContent = currentSessions.length;
 
   if (!total) {
@@ -2019,23 +2036,26 @@ function renderProjects(projects, sessions) {
         <tr>
           <th>项目名称</th>
           <th>目录路径</th>
-          <th style="width:110px;">沙箱隔离</th>
-          <th style="width:96px;">活跃会话</th>
-          <th style="width:230px;">操作</th>
+          <th style="width:92px;">沙箱隔离</th>
+          <th style="width:82px;">启用</th>
+          <th style="width:88px;">活跃会话</th>
+          <th style="width:220px;">操作</th>
         </tr>
       </thead>
       <tbody>
         ${filtered.map(p => {
           const sc = sessMap[p.name] || 0;
+          const isEnabled = !p.disabled;
           return `
-            <tr>
+            <tr class="${isEnabled ? '' : 'proj-off'}">
               <td>
                 <div class="proj-cell">
-                  <span class="proj-icon ${p.is_default ? 'is-default' : ''}">${ICON_FOLDER}</span>
+                  <span class="proj-icon ${isEnabled && p.is_default ? 'is-default' : ''}">${ICON_FOLDER}</span>
                   <div class="proj-meta">
                     <div class="proj-title-row">
                       <strong>${esc(p.name)}</strong>
-                      ${p.is_default ? '<span class="tag green">默认</span>' : ''}
+                      ${isEnabled && p.is_default ? '<span class="tag green">默认</span>' : ''}
+                      ${isEnabled ? '' : '<span class="tag">已关闭</span>'}
                     </div>
                     ${p.description ? `<div class="cell-sub">${esc(p.description)}</div>` : ''}
                   </div>
@@ -2054,14 +2074,20 @@ function renderProjects(projects, sessions) {
                 </label>
               </td>
               <td>
+                <label class="switch" title="${isEnabled ? '已启用（对 remkit 可见），点击关闭' : '已关闭（对 remkit 不可见），点击开启'}">
+                  <input type="checkbox" ${isEnabled ? 'checked' : ''} onchange="toggleProjectEnabled('${esc(p.name)}', this.checked)" />
+                  <span class="switch-track"></span>
+                </label>
+              </td>
+              <td>
                 ${sc > 0
                   ? `<button type="button" class="sess-count-btn" title="查看活跃 Session" onclick="switchTab('sessions')">${sc}</button>`
                   : '<span class="num" style="color:var(--text-muted);">0</span>'}
               </td>
               <td>
                 <div class="row-ops">
-                  ${p.is_default ? '' : `<button type="button" class="op-link" onclick="setDefault('${esc(p.name)}')">设默认</button>`}
-                  <button type="button" class="op-link" onclick="quickSession('${esc(p.name)}')">建会话</button>
+                  ${isEnabled && !p.is_default ? `<button type="button" class="op-link" onclick="setDefault('${esc(p.name)}')">设默认</button>` : ''}
+                  ${isEnabled ? `<button type="button" class="op-link" onclick="quickSession('${esc(p.name)}')">建会话</button>` : ''}
                   <button type="button" class="op-link" onclick="openProjModal('${esc(p.name)}')">编辑</button>
                   <button type="button" class="op-link danger" ${canDelete ? '' : 'disabled title="至少保留一个项目"'} onclick="removeProject('${esc(p.name)}')">删除</button>
                 </div>
@@ -2576,10 +2602,20 @@ async function savePermissions() {
 /* ── Sessions & Processes ── */
 function renderSessions(projects, sessions) {
   const sel = document.getElementById('newSessProj');
+  const btn = document.getElementById('newSessBtn');
+  const enabledProjs = (projects || []).filter(p => !p.disabled);
   const prevSel = sel.value;
-  sel.innerHTML = projects.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('');
-  if (prevSel && projects.some(p => p.name === prevSel)) sel.value = prevSel;
-  else { const def = projects.find(p => p.is_default); if (def) sel.value = def.name; }
+  if (enabledProjs.length) {
+    sel.innerHTML = enabledProjs.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('');
+    sel.disabled = false;
+    if (btn) btn.disabled = false;
+    if (prevSel && enabledProjs.some(p => p.name === prevSel)) sel.value = prevSel;
+    else { const def = enabledProjs.find(p => p.is_default); if (def) sel.value = def.name; }
+  } else {
+    sel.innerHTML = '<option value="">无已启用项目</option>';
+    sel.disabled = true;
+    if (btn) btn.disabled = true;
+  }
 
   if (!sessions.length) {
     document.getElementById('sessionsWrap').innerHTML = '<table class="data-table"><tbody><tr><td class="empty-cell">暂无活跃 Session</td></tr></tbody></table>';
@@ -2636,6 +2672,20 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
   await refreshAll();
 });
 
+function syncProjModalSwitches() {
+  const enabled = document.getElementById('pEnabled').checked;
+  const defCard = document.getElementById('pDefaultCard');
+  const defInput = document.getElementById('pDefault');
+  if (!enabled) {
+    defInput.checked = false;
+    defInput.disabled = true;
+    defCard.classList.add('is-disabled');
+  } else {
+    defInput.disabled = false;
+    defCard.classList.remove('is-disabled');
+  }
+}
+
 function openProjModal(editName) {
   document.getElementById('projForm').reset();
   if (!editName) {
@@ -2643,6 +2693,7 @@ function openProjModal(editName) {
     document.getElementById('projModalTitle').textContent = '新增项目';
     document.getElementById('projSubmitBtn').textContent = '添加';
     document.getElementById('pName').readOnly = false;
+    document.getElementById('pEnabled').checked = true;
     document.getElementById('pSandbox').checked = false;
     document.getElementById('pDefault').checked = false;
   } else {
@@ -2655,28 +2706,40 @@ function openProjModal(editName) {
     document.getElementById('pName').readOnly = true;
     document.getElementById('pPath').value = p.path;
     document.getElementById('pDesc').value = p.description || '';
+    document.getElementById('pEnabled').checked = !p.disabled;
     document.getElementById('pSandbox').checked = !!p.sandbox;
-    document.getElementById('pDefault').checked = !!p.is_default;
+    document.getElementById('pDefault').checked = !p.disabled && !!p.is_default;
   }
+  syncProjModalSwitches();
   document.getElementById('projFormModal').classList.add('open');
 }
 
 document.getElementById('projForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const isEdit = document.getElementById('pEditMode').value === 'edit';
+  const enabled = document.getElementById('pEnabled').checked;
   try {
     await api(isEdit ? 'PUT' : 'POST', '/projects', {
       name: document.getElementById('pName').value.trim(),
       path: document.getElementById('pPath').value.trim(),
       description: document.getElementById('pDesc').value.trim(),
+      disabled: !enabled,
       sandbox: document.getElementById('pSandbox').checked,
-      set_default: document.getElementById('pDefault').checked,
+      set_default: enabled && document.getElementById('pDefault').checked,
     });
     closeModal('projFormModal');
     toast(isEdit ? '已保存项目' : '已添加项目');
     await refreshAll();
   } catch (err) { toast(err.message, true); }
 });
+
+async function toggleProjectEnabled(name, enabled) {
+  try {
+    await api('PUT', '/projects', { name, disabled: !enabled });
+    toast(enabled ? `已启用项目 ${name}` : `已关闭项目 ${name}（对 remkit 不可见）`);
+    await refreshAll();
+  } catch (err) { toast(err.message, true); await refreshAll(); }
+}
 
 async function toggleProjectSandbox(name, sandbox) {
   try {

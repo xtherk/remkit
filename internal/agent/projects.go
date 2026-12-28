@@ -134,11 +134,35 @@ func (a *Agent) initProjects(cfg Config) error {
 	}
 
 	if def := strings.TrimSpace(cfg.DefaultProject); def != "" {
-		if _, ok := a.projects[def]; ok {
+		if entry, ok := a.projects[def]; ok && !entry.cfg.Disabled {
 			a.defaultProject = def
 		}
 	}
+	a.ensureValidDefaultProjectLocked()
 	return nil
+}
+
+func (a *Agent) isProjectEnabledLocked(name string) bool {
+	entry, ok := a.projects[name]
+	return ok && !entry.cfg.Disabled
+}
+
+func (a *Agent) ensureValidDefaultProjectLocked() {
+	if a.defaultProject != "" && a.isProjectEnabledLocked(a.defaultProject) {
+		return
+	}
+	names := make([]string, 0, len(a.projects))
+	for name, entry := range a.projects {
+		if !entry.cfg.Disabled {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	if len(names) > 0 {
+		a.defaultProject = names[0]
+	} else {
+		a.defaultProject = ""
+	}
 }
 
 func sameCleanPath(a, b string) bool {
@@ -161,20 +185,30 @@ func sanitizeProjectName(raw string) string {
 	return out
 }
 
-func (a *Agent) snapshotProjectsLocked() (string, []protocol.ProjectConfig) {
+func (a *Agent) snapshotProjectsLocked(includeDisabled bool) (string, []protocol.ProjectConfig) {
+	def := a.defaultProject
+	if !a.isProjectEnabledLocked(def) {
+		def = ""
+	}
 	list := make([]protocol.ProjectConfig, 0, len(a.projects))
 	for _, entry := range a.projects {
+		if !includeDisabled && entry.cfg.Disabled {
+			continue
+		}
 		c := entry.cfg
-		c.IsDefault = (c.Name == a.defaultProject)
+		c.IsDefault = (!c.Disabled && c.Name == def)
 		list = append(list, c)
 	}
 	sort.Slice(list, func(i, j int) bool {
 		if list[i].IsDefault != list[j].IsDefault {
 			return list[i].IsDefault
 		}
+		if list[i].Disabled != list[j].Disabled {
+			return !list[i].Disabled
+		}
 		return list[i].Name < list[j].Name
 	})
-	return a.defaultProject, list
+	return def, list
 }
 
 func (a *Agent) persistProjectsLocked() error {
@@ -185,7 +219,7 @@ func (a *Agent) persistProjectsLocked() error {
 	if err != nil {
 		return err
 	}
-	def, list := a.snapshotProjectsLocked()
+	def, list := a.snapshotProjectsLocked(true)
 	clean := make([]protocol.ProjectConfig, 0, len(list))
 	for _, p := range list {
 		p.IsDefault = false
@@ -193,15 +227,29 @@ func (a *Agent) persistProjectsLocked() error {
 	}
 	fc.DefaultProject = def
 	fc.Projects = clean
-	if entry, ok := a.projects[def]; ok {
+	if entry, ok := a.projects[def]; ok && !entry.cfg.Disabled {
 		fc.Project = entry.cfg.Path
+	} else {
+		fc.Project = ""
 	}
 	return SaveFileConfig(a.configPath, fc)
 }
 
+// ProjectList returns enabled projects visible to remkit clients.
 func (a *Agent) ProjectList() *protocol.ProjectListResult {
 	a.mu.RLock()
-	def, list := a.snapshotProjectsLocked()
+	def, list := a.snapshotProjectsLocked(false)
+	a.mu.RUnlock()
+	return &protocol.ProjectListResult{
+		Default:  def,
+		Projects: list,
+	}
+}
+
+// AdminProjectList returns all registered projects (including disabled ones) for Web Console management.
+func (a *Agent) AdminProjectList() *protocol.ProjectListResult {
+	a.mu.RLock()
+	def, list := a.snapshotProjectsLocked(true)
 	a.mu.RUnlock()
 	return &protocol.ProjectListResult{
 		Default:  def,
@@ -210,6 +258,14 @@ func (a *Agent) ProjectList() *protocol.ProjectListResult {
 }
 
 func (a *Agent) ProjectAdd(p protocol.ProjectAddParams) (*protocol.ProjectConfig, error) {
+	return a.projectAdd(p, false)
+}
+
+func (a *Agent) AdminProjectAdd(p protocol.ProjectAddParams) (*protocol.ProjectConfig, error) {
+	return a.projectAdd(p, true)
+}
+
+func (a *Agent) projectAdd(p protocol.ProjectAddParams, isAdmin bool) (*protocol.ProjectConfig, error) {
 	name := strings.TrimSpace(p.Name)
 	if err := validateProjectName(name); err != nil {
 		return nil, invalidParamsErr(err.Error())
@@ -217,6 +273,13 @@ func (a *Agent) ProjectAdd(p protocol.ProjectAddParams) (*protocol.ProjectConfig
 	abs, err := validateProjectDir(p.Path)
 	if err != nil {
 		return nil, invalidParamsErr(err.Error())
+	}
+	disabled := false
+	if isAdmin {
+		disabled = p.Disabled
+	}
+	if disabled && p.SetDefault {
+		return nil, invalidParamsErr("cannot set a disabled project as default")
 	}
 	res, err := NewPathResolver(abs, p.Sandbox)
 	if err != nil {
@@ -234,23 +297,33 @@ func (a *Agent) ProjectAdd(p protocol.ProjectAddParams) (*protocol.ProjectConfig
 		Path:        res.Project,
 		Sandbox:     p.Sandbox,
 		Description: strings.TrimSpace(p.Description),
+		Disabled:    disabled,
 	}
 	a.projects[name] = &projectEntry{
 		cfg:   cfg,
 		paths: res,
 		procs: newProcManager(),
 	}
-	if p.SetDefault || a.defaultProject == "" {
+	if !disabled && (p.SetDefault || a.defaultProject == "") {
 		a.defaultProject = name
 	}
+	a.ensureValidDefaultProjectLocked()
 	if err := a.persistProjectsLocked(); err != nil {
 		return nil, internalErr(fmt.Sprintf("persist config: %v", err))
 	}
-	cfg.IsDefault = (a.defaultProject == name)
+	cfg.IsDefault = (!cfg.Disabled && a.defaultProject == name)
 	return &cfg, nil
 }
 
 func (a *Agent) ProjectUpdate(p protocol.ProjectUpdateParams) (*protocol.ProjectConfig, error) {
+	return a.projectUpdate(p, false)
+}
+
+func (a *Agent) AdminProjectUpdate(p protocol.ProjectUpdateParams) (*protocol.ProjectConfig, error) {
+	return a.projectUpdate(p, true)
+}
+
+func (a *Agent) projectUpdate(p protocol.ProjectUpdateParams, isAdmin bool) (*protocol.ProjectConfig, error) {
 	name := strings.TrimSpace(p.Name)
 	if name == "" {
 		return nil, invalidParamsErr("name is required")
@@ -260,7 +333,7 @@ func (a *Agent) ProjectUpdate(p protocol.ProjectUpdateParams) (*protocol.Project
 	defer a.mu.Unlock()
 
 	entry, ok := a.projects[name]
-	if !ok {
+	if !ok || (!isAdmin && entry.cfg.Disabled) {
 		return nil, notFoundErr(fmt.Sprintf("project %q not found", name))
 	}
 	newPath := entry.cfg.Path
@@ -279,6 +352,13 @@ func (a *Agent) ProjectUpdate(p protocol.ProjectUpdateParams) (*protocol.Project
 	if p.Description != nil {
 		newDesc = strings.TrimSpace(*p.Description)
 	}
+	newDisabled := entry.cfg.Disabled
+	if isAdmin && p.Disabled != nil {
+		newDisabled = *p.Disabled
+	}
+	if newDisabled && p.SetDefault {
+		return nil, invalidParamsErr("cannot set a disabled project as default")
+	}
 
 	res, err := NewPathResolver(newPath, newSandbox)
 	if err != nil {
@@ -287,20 +367,30 @@ func (a *Agent) ProjectUpdate(p protocol.ProjectUpdateParams) (*protocol.Project
 	entry.cfg.Path = res.Project
 	entry.cfg.Sandbox = newSandbox
 	entry.cfg.Description = newDesc
+	entry.cfg.Disabled = newDisabled
 	entry.paths = res
 
-	if p.SetDefault {
+	if !newDisabled && p.SetDefault {
 		a.defaultProject = name
 	}
+	a.ensureValidDefaultProjectLocked()
 	if err := a.persistProjectsLocked(); err != nil {
 		return nil, internalErr(fmt.Sprintf("persist config: %v", err))
 	}
 	out := entry.cfg
-	out.IsDefault = (a.defaultProject == name)
+	out.IsDefault = (!out.Disabled && a.defaultProject == name)
 	return &out, nil
 }
 
 func (a *Agent) ProjectRemove(p protocol.ProjectNameParams) (*protocol.ProjectListResult, error) {
+	return a.projectRemove(p, false)
+}
+
+func (a *Agent) AdminProjectRemove(p protocol.ProjectNameParams) (*protocol.ProjectListResult, error) {
+	return a.projectRemove(p, true)
+}
+
+func (a *Agent) projectRemove(p protocol.ProjectNameParams, isAdmin bool) (*protocol.ProjectListResult, error) {
 	name := strings.TrimSpace(p.Name)
 	if name == "" {
 		return nil, invalidParamsErr("name is required")
@@ -310,7 +400,7 @@ func (a *Agent) ProjectRemove(p protocol.ProjectNameParams) (*protocol.ProjectLi
 	defer a.mu.Unlock()
 
 	entry, ok := a.projects[name]
-	if !ok {
+	if !ok || (!isAdmin && entry.cfg.Disabled) {
 		return nil, notFoundErr(fmt.Sprintf("project %q not found", name))
 	}
 	if len(a.projects) <= 1 {
@@ -322,21 +412,25 @@ func (a *Agent) ProjectRemove(p protocol.ProjectNameParams) (*protocol.ProjectLi
 	delete(a.projects, name)
 
 	if a.defaultProject == name {
-		names := make([]string, 0, len(a.projects))
-		for k := range a.projects {
-			names = append(names, k)
-		}
-		sort.Strings(names)
-		a.defaultProject = names[0]
+		a.defaultProject = ""
 	}
+	a.ensureValidDefaultProjectLocked()
 	if err := a.persistProjectsLocked(); err != nil {
 		return nil, internalErr(fmt.Sprintf("persist config: %v", err))
 	}
-	def, list := a.snapshotProjectsLocked()
+	def, list := a.snapshotProjectsLocked(isAdmin)
 	return &protocol.ProjectListResult{Default: def, Projects: list}, nil
 }
 
 func (a *Agent) ProjectSetDefault(p protocol.ProjectNameParams) (*protocol.ProjectListResult, error) {
+	return a.projectSetDefault(p, false)
+}
+
+func (a *Agent) AdminProjectSetDefault(p protocol.ProjectNameParams) (*protocol.ProjectListResult, error) {
+	return a.projectSetDefault(p, true)
+}
+
+func (a *Agent) projectSetDefault(p protocol.ProjectNameParams, isAdmin bool) (*protocol.ProjectListResult, error) {
 	name := strings.TrimSpace(p.Name)
 	if name == "" {
 		return nil, invalidParamsErr("name is required")
@@ -345,13 +439,17 @@ func (a *Agent) ProjectSetDefault(p protocol.ProjectNameParams) (*protocol.Proje
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	if _, ok := a.projects[name]; !ok {
+	entry, ok := a.projects[name]
+	if !ok || (!isAdmin && entry.cfg.Disabled) {
 		return nil, notFoundErr(fmt.Sprintf("project %q not found", name))
+	}
+	if entry.cfg.Disabled {
+		return nil, invalidParamsErr(fmt.Sprintf("project %q is disabled; enable it before setting as default", name))
 	}
 	a.defaultProject = name
 	if err := a.persistProjectsLocked(); err != nil {
 		return nil, internalErr(fmt.Sprintf("persist config: %v", err))
 	}
-	def, list := a.snapshotProjectsLocked()
+	def, list := a.snapshotProjectsLocked(isAdmin)
 	return &protocol.ProjectListResult{Default: def, Projects: list}, nil
 }

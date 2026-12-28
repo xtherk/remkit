@@ -69,10 +69,10 @@ func (a *Agent) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"info":        a.SysInfo(),
-		"projects":    a.ProjectList(),
-		"sessions":    a.SessionList(),
-		"processes":   a.AllProcesses(),
+		"info":         a.SysInfo(),
+		"projects":     a.AdminProjectList(),
+		"sessions":     a.AdminSessionList(),
+		"processes":    a.AllProcesses(),
 		"permissions":  a.PermissionsView(r.Context()),
 		"mcp":          a.MCPAdminList(),
 		"mcp_settings": a.MCPHubSettings(),
@@ -82,7 +82,7 @@ func (a *Agent) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 func (a *Agent) handleAdminProjects(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, a.ProjectList())
+		writeJSON(w, http.StatusOK, a.AdminProjectList())
 
 	case http.MethodPost:
 		defer r.Body.Close()
@@ -91,7 +91,7 @@ func (a *Agent) handleAdminProjects(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		res, err := a.ProjectAdd(p)
+		res, err := a.AdminProjectAdd(p)
 		if err != nil {
 			writeAdminErr(w, err)
 			return
@@ -105,7 +105,7 @@ func (a *Agent) handleAdminProjects(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		res, err := a.ProjectUpdate(p)
+		res, err := a.AdminProjectUpdate(p)
 		if err != nil {
 			writeAdminErr(w, err)
 			return
@@ -114,7 +114,7 @@ func (a *Agent) handleAdminProjects(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodDelete:
 		name := strings.TrimSpace(r.URL.Query().Get("name"))
-		res, err := a.ProjectRemove(protocol.ProjectNameParams{Name: name})
+		res, err := a.AdminProjectRemove(protocol.ProjectNameParams{Name: name})
 		if err != nil {
 			writeAdminErr(w, err)
 			return
@@ -137,7 +137,7 @@ func (a *Agent) handleAdminProjectDefault(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	res, err := a.ProjectSetDefault(p)
+	res, err := a.AdminProjectSetDefault(p)
 	if err != nil {
 		writeAdminErr(w, err)
 		return
@@ -148,7 +148,7 @@ func (a *Agent) handleAdminProjectDefault(w http.ResponseWriter, r *http.Request
 func (a *Agent) handleAdminSessions(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, a.SessionList())
+		writeJSON(w, http.StatusOK, a.AdminSessionList())
 
 	case http.MethodPost:
 		defer r.Body.Close()

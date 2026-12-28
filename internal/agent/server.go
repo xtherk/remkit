@@ -106,11 +106,11 @@ func (a *Agent) ShellInfo() (defaultShell, bashPath string, bundled bool) {
 	return a.shell.defaultShell, a.shell.bashPath, a.shell.bashBundled
 }
 
-// Project returns the resolved default project directory.
+// Project returns the resolved default enabled project directory.
 func (a *Agent) Project() string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	if entry, ok := a.projects[a.defaultProject]; ok {
+	if entry, ok := a.projects[a.defaultProject]; ok && !entry.cfg.Disabled {
 		return entry.cfg.Path
 	}
 	return ""

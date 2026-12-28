@@ -216,3 +216,226 @@ func TestMultiProjectPersistenceAndSessionIsolation(t *testing.T) {
 		t.Fatalf("expected conflict when removing the last remaining project")
 	}
 }
+
+func TestProjectDisableVisibilityAndPersistence(t *testing.T) {
+	base := t.TempDir()
+	projADir := filepath.Join(base, "proj-a")
+	projBDir := filepath.Join(base, "proj-b")
+	for _, d := range []string{projADir, projBDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(projADir, "a.txt"), []byte("alpha\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(projBDir, "b.txt"), []byte("beta\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfgPath := filepath.Join(base, "agent.json")
+	token := "disable-proj-token"
+	ag, err := agent.New(agent.Config{
+		Name:           "vis-box",
+		DefaultProject: "alpha",
+		Projects: []protocol.ProjectConfig{
+			{Name: "alpha", Path: projADir, Sandbox: true},
+			{Name: "beta", Path: projBDir, Sandbox: true},
+		},
+		Token:      token,
+		ConfigPath: cfgPath,
+		WebUI:      true,
+	})
+	if err != nil {
+		t.Fatalf("agent.New: %v", err)
+	}
+	defer ag.ShutdownAll()
+
+	srv := httptest.NewServer(ag.Handler())
+	defer srv.Close()
+
+	cli, err := client.New(client.Options{Host: srv.URL, Token: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	adminDo := func(method, path string, body any) *http.Response {
+		t.Helper()
+		var r io.Reader
+		if body != nil {
+			b, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r = strings.NewReader(string(b))
+		}
+		req, err := http.NewRequest(method, srv.URL+path, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	// Create a session on beta before disabling it.
+	sessBeta, err := cli.SessionCreate(ctx, protocol.SessionCreateParams{Project: "beta"})
+	if err != nil {
+		t.Fatalf("SessionCreate beta: %v", err)
+	}
+
+	// 1. Disable beta via Admin API.
+	resp := adminDo(http.MethodPut, "/api/v1/admin/projects", map[string]any{
+		"name":     "beta",
+		"disabled": true,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin disable beta failed: status=%d", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
+
+	// Admin API still sees both projects (beta marked disabled).
+	adminResp := adminDo(http.MethodGet, "/api/v1/admin/projects", nil)
+	var adminList protocol.ProjectListResult
+	if err := json.NewDecoder(adminResp.Body).Decode(&adminList); err != nil {
+		t.Fatal(err)
+	}
+	_ = adminResp.Body.Close()
+	if len(adminList.Projects) != 2 {
+		t.Fatalf("expected 2 projects in admin list, got %+v", adminList.Projects)
+	}
+	foundBetaDisabled := false
+	for _, p := range adminList.Projects {
+		if p.Name == "beta" && p.Disabled {
+			foundBetaDisabled = true
+		}
+	}
+	if !foundBetaDisabled {
+		t.Fatalf("expected beta to be marked disabled in admin list: %+v", adminList.Projects)
+	}
+
+	// remkit client MUST NOT see beta in project.list or sys.info.
+	visList, err := cli.ProjectList(ctx)
+	if err != nil {
+		t.Fatalf("cli.ProjectList: %v", err)
+	}
+	if len(visList.Projects) != 1 || visList.Projects[0].Name != "alpha" || visList.Default != "alpha" {
+		t.Fatalf("expected only alpha visible to remkit, got %+v", visList)
+	}
+	info, err := cli.SysInfo(ctx)
+	if err != nil {
+		t.Fatalf("cli.SysInfo: %v", err)
+	}
+	if len(info.Projects) != 1 || info.Projects[0].Name != "alpha" || info.DefaultProject != "alpha" {
+		t.Fatalf("expected only alpha in sys.info, got %+v", info.Projects)
+	}
+
+	// Direct project access, session creation, set_default, update, remove on beta MUST fail as not found.
+	if _, err := cli.Read(ctx, protocol.ReadParams{ScopeParams: protocol.ScopeParams{Project: "beta"}, Path: "b.txt"}); err == nil {
+		t.Fatalf("expected Read on disabled project beta to fail")
+	}
+	if _, err := cli.SessionCreate(ctx, protocol.SessionCreateParams{Project: "beta"}); err == nil {
+		t.Fatalf("expected SessionCreate on disabled project beta to fail")
+	}
+	if _, err := cli.ProjectSetDefault(ctx, "beta"); err == nil {
+		t.Fatalf("expected ProjectSetDefault on disabled project beta to fail")
+	}
+	enFalse := false
+	if _, err := cli.ProjectUpdate(ctx, protocol.ProjectUpdateParams{Name: "beta", Disabled: &enFalse}); err == nil {
+		t.Fatalf("expected remkit RPC ProjectUpdate on disabled project beta to fail")
+	}
+	if _, err := cli.ProjectRemove(ctx, "beta"); err == nil {
+		t.Fatalf("expected remkit RPC ProjectRemove on disabled project beta to fail")
+	}
+
+	// Existing session on beta MUST be hidden and inaccessible from remkit.
+	sessList, err := cli.SessionList(ctx)
+	if err != nil {
+		t.Fatalf("cli.SessionList: %v", err)
+	}
+	if len(sessList.Sessions) != 0 {
+		t.Fatalf("expected disabled project's session hidden from remkit, got %+v", sessList.Sessions)
+	}
+	if _, err := cli.Read(ctx, protocol.ReadParams{ScopeParams: protocol.ScopeParams{SessionID: sessBeta.ID}, Path: "b.txt"}); err == nil {
+		t.Fatalf("expected Read via session on disabled project to fail")
+	}
+
+	// 2. Disable default project (alpha) -> all projects disabled -> default becomes empty & default-scoped calls fail.
+	resp = adminDo(http.MethodPut, "/api/v1/admin/projects", map[string]any{
+		"name":     "alpha",
+		"disabled": true,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin disable alpha failed: status=%d", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
+
+	visList, err = cli.ProjectList(ctx)
+	if err != nil {
+		t.Fatalf("cli.ProjectList when all disabled: %v", err)
+	}
+	if len(visList.Projects) != 0 || visList.Default != "" {
+		t.Fatalf("expected 0 visible projects and empty default, got %+v", visList)
+	}
+	if _, err := cli.Read(ctx, protocol.ReadParams{Path: "a.txt"}); err == nil {
+		t.Fatalf("expected default-scoped Read to fail when all projects disabled")
+	}
+
+	// 3. Re-enable beta -> beta automatically becomes default and visible again!
+	resp = adminDo(http.MethodPut, "/api/v1/admin/projects", map[string]any{
+		"name":     "beta",
+		"disabled": false,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin enable beta failed: status=%d", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
+
+	visList, err = cli.ProjectList(ctx)
+	if err != nil {
+		t.Fatalf("cli.ProjectList after enabling beta: %v", err)
+	}
+	if len(visList.Projects) != 1 || visList.Projects[0].Name != "beta" || visList.Default != "beta" {
+		t.Fatalf("expected beta enabled and default, got %+v", visList)
+	}
+	readBeta, err := cli.Read(ctx, protocol.ReadParams{Path: "b.txt"})
+	if err != nil || readBeta.Content != "beta" {
+		t.Fatalf("expected Read on re-enabled beta to succeed, got %+v, err=%v", readBeta, err)
+	}
+
+	// 4. Verify persistence across reload from agent.json (alpha remains disabled, beta enabled & default).
+	fc, existed, err := agent.LoadFileConfig(cfgPath, true)
+	if err != nil || !existed {
+		t.Fatalf("LoadFileConfig: existed=%v err=%v", existed, err)
+	}
+	settings := agent.MergeRuntimeSettings(fc, nil, agent.CLIOverrides{})
+	ag2, err := agent.New(agent.Config{
+		Name:           settings.Name,
+		Project:        settings.Project,
+		DefaultProject: settings.DefaultProject,
+		Projects:       settings.Projects,
+		Sandbox:        settings.Sandbox,
+		Token:          token,
+		ConfigPath:     cfgPath,
+	})
+	if err != nil {
+		t.Fatalf("reloaded agent.New: %v", err)
+	}
+	defer ag2.ShutdownAll()
+
+	vis2 := ag2.ProjectList()
+	if len(vis2.Projects) != 1 || vis2.Projects[0].Name != "beta" || vis2.Default != "beta" {
+		t.Fatalf("expected reloaded agent visible list to have only beta, got %+v", vis2)
+	}
+	admin2 := ag2.AdminProjectList()
+	if len(admin2.Projects) != 2 {
+		t.Fatalf("expected reloaded agent admin list to preserve 2 projects, got %+v", admin2)
+	}
+}
