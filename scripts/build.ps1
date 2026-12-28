@@ -226,7 +226,17 @@ function Build-Target {
     }
     New-Item -ItemType Directory -Force -Path (Join-Path $outDir "skills") | Out-Null
     Copy-Item -Recurse -Force (Join-Path $Root "skills\remkit") $distSkill
-    Write-Host "  Bundled docs/ + skills/remkit/ -> $outDir"
+
+    # Bundle RemKit Browser Bridge Chrome/Edge extension (unpacked)
+    $srcExt = Join-Path $Root "browser_extension"
+    if (Test-Path $srcExt) {
+        $distExt = Join-Path $outDir "browser_extension"
+        if (Test-Path $distExt) {
+            Remove-Item -Recurse -Force $distExt
+        }
+        Copy-Item -Recurse -Force $srcExt $distExt
+    }
+    Write-Host "  Bundled docs/ + skills/remkit/ + browser_extension/ -> $outDir"
 }
 
 $targetsToBuild = @()

@@ -180,10 +180,11 @@ type SysInfoResult struct {
 	Version        string            `json:"version"`
 	Toolchains     map[string]string `json:"toolchains"`
 	VSInstances    []VSInstance      `json:"vs_instances,omitempty"`
-	Screen         *ScreenCapability `json:"screen,omitempty"`
-	CUA            *CUACapability    `json:"cua,omitempty"`
-	Permissions    *ToolPermissions  `json:"permissions,omitempty"`
-	MCPServers     int               `json:"mcp_servers,omitempty"`
+	Screen         *ScreenCapability  `json:"screen,omitempty"`
+	CUA            *CUACapability     `json:"cua,omitempty"`
+	Browser        *BrowserCapability `json:"browser,omitempty"`
+	Permissions    *ToolPermissions   `json:"permissions,omitempty"`
+	MCPServers     int                `json:"mcp_servers,omitempty"`
 }
 
 // ToolPermissions controls which tool groups or individual tools are disabled on remkit-agent.
@@ -737,4 +738,242 @@ type MCPCallResult struct {
 	Content    []CUAContent `json:"content"`
 	IsError    bool         `json:"is_error,omitempty"`
 	DurationMs int64        `json:"duration_ms"`
+}
+
+// ---- browser.* (RemKit Browser Bridge via Chrome/Edge Native Messaging + CDP) ----
+
+// BrowserExtensionID is the deterministic Chrome/Edge unpacked extension ID for browser_extension/.
+const BrowserExtensionID = "kniefdookoljpiiaocgepnpmfighdlmm"
+
+// BrowserNativeHostName is the Chrome Native Messaging host name registered for remkit-agent.
+const BrowserNativeHostName = "dev.remkit.browser"
+
+// BaoCodeExtensionID is the official BaoCode Chrome/Edge extension ID supported in compat mode.
+const BaoCodeExtensionID = "jfjagocghaaheooicmdnhcholmgdkngk"
+
+// BaoCodeNativeHostName is the Native Messaging host name used by the BaoCode browser extension.
+const BaoCodeNativeHostName = "dev.baocode.browser"
+
+// BrowserConnInfo describes one connected browser extension instance.
+type BrowserConnInfo struct {
+	ID         int    `json:"id"`
+	Source     string `json:"source,omitempty"` // "remkit" | "baocode"
+	Browser    string `json:"browser"`
+	Engine     string `json:"engine,omitempty"`
+	Version    string `json:"version,omitempty"`
+	Executable string `json:"executable,omitempty"`
+	FileAccess *bool  `json:"file_access,omitempty"`
+	TabCount   int    `json:"tab_count"`
+}
+
+// BrowserCapability summarizes the remote browser bridge state in sys.info and browser.status.
+type BrowserCapability struct {
+	Enabled       bool              `json:"enabled"`
+	Connected     bool              `json:"connected"`
+	HostInstalled bool              `json:"host_installed"`
+	CompatBaoCode bool              `json:"compat_baocode,omitempty"`
+	ExtensionID   string            `json:"extension_id,omitempty"`
+	HostName      string            `json:"host_name,omitempty"`
+	Browsers      []BrowserConnInfo `json:"browsers,omitempty"`
+	Reason        string            `json:"reason,omitempty"`
+}
+
+// BrowserTab describes a tab shared with RemKit (inside the "RemKit" tab group).
+type BrowserTab struct {
+	BrowserID int    `json:"browser_id"`
+	Browser   string `json:"browser,omitempty"`
+	TabID     int    `json:"tab_id"`
+	WindowID  int    `json:"window_id,omitempty"`
+	Title     string `json:"title"`
+	URL       string `json:"url"`
+	Active    bool   `json:"active"`
+	Loading   bool   `json:"loading,omitempty"`
+}
+
+type BrowserTabsResult struct {
+	Tabs []BrowserTab `json:"tabs"`
+}
+
+type BrowserOpenParams struct {
+	BrowserID int    `json:"browser_id,omitempty"`
+	URL       string `json:"url,omitempty"`
+	Active    *bool  `json:"active,omitempty"`
+}
+
+type BrowserTabParams struct {
+	BrowserID int `json:"browser_id,omitempty"`
+	TabID     int `json:"tab_id"`
+}
+
+type BrowserNavigateParams struct {
+	BrowserID int    `json:"browser_id,omitempty"`
+	TabID     int    `json:"tab_id"`
+	URL       string `json:"url,omitempty"`
+	Action    string `json:"action,omitempty"` // "back" | "forward" | "reload"
+}
+
+type BrowserSnapshotParams struct {
+	BrowserID   int  `json:"browser_id,omitempty"`
+	TabID       int  `json:"tab_id"`
+	MaxElements int  `json:"max_elements,omitempty"` // default 150
+	IncludeText bool `json:"include_text,omitempty"` // include page text excerpt
+}
+
+type BrowserElement struct {
+	Ref         string  `json:"ref"`
+	Tag         string  `json:"tag"`
+	Role        string  `json:"role,omitempty"`
+	Type        string  `json:"type,omitempty"`
+	Name        string  `json:"name,omitempty"`
+	Value       string  `json:"value,omitempty"`
+	Placeholder string  `json:"placeholder,omitempty"`
+	Href        string  `json:"href,omitempty"`
+	Disabled    bool    `json:"disabled,omitempty"`
+	Checked     *bool   `json:"checked,omitempty"`
+	X           float64 `json:"x"`
+	Y           float64 `json:"y"`
+	Width       float64 `json:"width"`
+	Height      float64 `json:"height"`
+}
+
+type BrowserSnapshotResult struct {
+	TabID       int              `json:"tab_id"`
+	URL         string           `json:"url"`
+	Title       string           `json:"title"`
+	ViewportW   int              `json:"viewport_w"`
+	ViewportH   int              `json:"viewport_h"`
+	ScrollX     int              `json:"scroll_x"`
+	ScrollY     int              `json:"scroll_y"`
+	Elements    []BrowserElement `json:"elements"`
+	TextExcerpt string           `json:"text_excerpt,omitempty"`
+}
+
+type BrowserScreenshotParams struct {
+	BrowserID int    `json:"browser_id,omitempty"`
+	TabID     int    `json:"tab_id"`
+	Format    string `json:"format,omitempty"`    // "png" (default) | "jpeg"
+	Quality   int    `json:"quality,omitempty"`   // 1..100 for jpeg
+	FullPage  bool   `json:"full_page,omitempty"` // capture beyond viewport
+}
+
+type BrowserScreenshotResult struct {
+	TabID      int    `json:"tab_id"`
+	URL        string `json:"url,omitempty"`
+	Title      string `json:"title,omitempty"`
+	Format     string `json:"format"`
+	MimeType   string `json:"mime_type"`
+	DataBase64 string `json:"data_base64"`
+	Bytes      int    `json:"bytes"`
+}
+
+type BrowserClickParams struct {
+	BrowserID  int      `json:"browser_id,omitempty"`
+	TabID      int      `json:"tab_id"`
+	Ref        string   `json:"ref,omitempty"`
+	Selector   string   `json:"selector,omitempty"`
+	X          *float64 `json:"x,omitempty"`
+	Y          *float64 `json:"y,omitempty"`
+	Button     string   `json:"button,omitempty"`      // "left" (default) | "right" | "middle"
+	ClickCount int      `json:"click_count,omitempty"` // 1 (default) | 2
+}
+
+type BrowserTypeParams struct {
+	BrowserID int    `json:"browser_id,omitempty"`
+	TabID     int    `json:"tab_id"`
+	Ref       string `json:"ref,omitempty"`
+	Selector  string `json:"selector,omitempty"`
+	Text      string `json:"text"`
+	Clear     bool   `json:"clear,omitempty"`
+	Submit    bool   `json:"submit,omitempty"`
+}
+
+type BrowserPressParams struct {
+	BrowserID int    `json:"browser_id,omitempty"`
+	TabID     int    `json:"tab_id"`
+	Key       string `json:"key"` // e.g. "Enter", "Escape", "Tab", "Control+a"
+}
+
+type BrowserScrollParams struct {
+	BrowserID int    `json:"browser_id,omitempty"`
+	TabID     int    `json:"tab_id"`
+	Ref       string `json:"ref,omitempty"`
+	Selector  string `json:"selector,omitempty"`
+	Direction string `json:"direction,omitempty"` // "down" (default) | "up" | "left" | "right"
+	Amount    int    `json:"amount,omitempty"`    // pixels (default 500)
+}
+
+type BrowserEvalParams struct {
+	BrowserID  int    `json:"browser_id,omitempty"`
+	TabID      int    `json:"tab_id"`
+	Expression string `json:"expression"`
+}
+
+type BrowserEvalResult struct {
+	TabID     int             `json:"tab_id"`
+	Value     json.RawMessage `json:"value,omitempty"`
+	Type      string          `json:"type,omitempty"`
+	Exception string          `json:"exception,omitempty"`
+}
+
+type BrowserConsoleParams struct {
+	BrowserID int    `json:"browser_id,omitempty"`
+	TabID     int    `json:"tab_id"`
+	Level     string `json:"level,omitempty"` // optional filter: "error", "warning", "log", "info"
+	Limit     int    `json:"limit,omitempty"` // default 50
+	Clear     bool   `json:"clear,omitempty"`
+}
+
+type BrowserConsoleEntry struct {
+	Time   time.Time `json:"time"`
+	Level  string    `json:"level"`
+	Text   string    `json:"text"`
+	Source string    `json:"source,omitempty"`
+	URL    string    `json:"url,omitempty"`
+	Line   int       `json:"line,omitempty"`
+}
+
+type BrowserConsoleResult struct {
+	TabID   int                   `json:"tab_id"`
+	Entries []BrowserConsoleEntry `json:"entries"`
+}
+
+type BrowserNetworkParams struct {
+	BrowserID   int    `json:"browser_id,omitempty"`
+	TabID       int    `json:"tab_id"`
+	URLContains string `json:"url_contains,omitempty"`
+	FailedOnly  bool   `json:"failed_only,omitempty"`
+	Limit       int    `json:"limit,omitempty"` // default 50
+	Clear       bool   `json:"clear,omitempty"`
+}
+
+type BrowserNetworkEntry struct {
+	RequestID    string    `json:"request_id"`
+	Time         time.Time `json:"time"`
+	Method       string    `json:"method"`
+	URL          string    `json:"url"`
+	ResourceType string    `json:"resource_type,omitempty"`
+	Status       int       `json:"status,omitempty"`
+	StatusText   string    `json:"status_text,omitempty"`
+	MimeType     string    `json:"mime_type,omitempty"`
+	Failed       bool      `json:"failed,omitempty"`
+	ErrorText    string    `json:"error_text,omitempty"`
+}
+
+type BrowserNetworkResult struct {
+	TabID   int                   `json:"tab_id"`
+	Entries []BrowserNetworkEntry `json:"entries"`
+}
+
+type BrowserCDPParams struct {
+	BrowserID int             `json:"browser_id,omitempty"`
+	TabID     int             `json:"tab_id"`
+	SessionID string          `json:"session_id,omitempty"`
+	Method    string          `json:"method"`
+	Params    json.RawMessage `json:"params,omitempty"`
+}
+
+type BrowserActionResult struct {
+	OK      bool   `json:"ok"`
+	TabID   int    `json:"tab_id,omitempty"`
+	Message string `json:"message,omitempty"`
 }

@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	mcpProtocolVersion  = "2024-11-05"
-	remoteCUAToolPrefix = "remote_cua_"
-	cuaToolsListTimeout = 10 * time.Second
+	mcpProtocolVersion      = "2024-11-05"
+	remoteCUAToolPrefix     = "remote_cua_"
+	remoteBrowserToolPrefix = "remote_browser_"
+	cuaToolsListTimeout     = 10 * time.Second
 )
 
 type mcpToolRoute struct {
@@ -634,6 +635,169 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		}
 		return callToolResult{Content: content}
 
+	case "remote_browser_tabs":
+		res, err := s.client.BrowserTabs(ctx)
+		if err != nil {
+			return errRes(err)
+		}
+		return okJSON(res)
+
+	case "remote_browser_open":
+		var p protocol.BrowserOpenParams
+		if err := decode(&p); err != nil {
+			return errRes(err)
+		}
+		res, err := s.client.BrowserOpen(ctx, p)
+		if err != nil {
+			return errRes(err)
+		}
+		return okJSON(res)
+
+	case "remote_browser_close":
+		var p protocol.BrowserTabParams
+		if err := decode(&p); err != nil {
+			return errRes(err)
+		}
+		res, err := s.client.BrowserClose(ctx, p)
+		if err != nil {
+			return errRes(err)
+		}
+		return okJSON(res)
+
+	case "remote_browser_navigate":
+		var p protocol.BrowserNavigateParams
+		if err := decode(&p); err != nil {
+			return errRes(err)
+		}
+		res, err := s.client.BrowserNavigate(ctx, p)
+		if err != nil {
+			return errRes(err)
+		}
+		return okJSON(res)
+
+	case "remote_browser_snapshot":
+		var p protocol.BrowserSnapshotParams
+		if err := decode(&p); err != nil {
+			return errRes(err)
+		}
+		res, err := s.client.BrowserSnapshot(ctx, p)
+		if err != nil {
+			return errRes(err)
+		}
+		return okJSON(res)
+
+	case "remote_browser_screenshot":
+		var p protocol.BrowserScreenshotParams
+		if err := decode(&p); err != nil {
+			return errRes(err)
+		}
+		res, err := s.client.BrowserScreenshot(ctx, p)
+		if err != nil {
+			return errRes(err)
+		}
+		metaBytes, _ := json.MarshalIndent(map[string]any{
+			"tab_id":    res.TabID,
+			"url":       res.URL,
+			"title":     res.Title,
+			"format":    res.Format,
+			"mime_type": res.MimeType,
+			"bytes":     res.Bytes,
+		}, "", "  ")
+		return callToolResult{
+			Content: []toolContent{
+				{Type: "text", Text: string(metaBytes)},
+				{Type: "image", Data: res.DataBase64, MimeType: res.MimeType},
+			},
+		}
+
+	case "remote_browser_click":
+		var p protocol.BrowserClickParams
+		if err := decode(&p); err != nil {
+			return errRes(err)
+		}
+		res, err := s.client.BrowserClick(ctx, p)
+		if err != nil {
+			return errRes(err)
+		}
+		return okJSON(res)
+
+	case "remote_browser_type":
+		var p protocol.BrowserTypeParams
+		if err := decode(&p); err != nil {
+			return errRes(err)
+		}
+		res, err := s.client.BrowserType(ctx, p)
+		if err != nil {
+			return errRes(err)
+		}
+		return okJSON(res)
+
+	case "remote_browser_press":
+		var p protocol.BrowserPressParams
+		if err := decode(&p); err != nil {
+			return errRes(err)
+		}
+		res, err := s.client.BrowserPress(ctx, p)
+		if err != nil {
+			return errRes(err)
+		}
+		return okJSON(res)
+
+	case "remote_browser_scroll":
+		var p protocol.BrowserScrollParams
+		if err := decode(&p); err != nil {
+			return errRes(err)
+		}
+		res, err := s.client.BrowserScroll(ctx, p)
+		if err != nil {
+			return errRes(err)
+		}
+		return okJSON(res)
+
+	case "remote_browser_evaluate":
+		var p protocol.BrowserEvalParams
+		if err := decode(&p); err != nil {
+			return errRes(err)
+		}
+		res, err := s.client.BrowserEvaluate(ctx, p)
+		if err != nil {
+			return errRes(err)
+		}
+		return okJSON(res)
+
+	case "remote_browser_console":
+		var p protocol.BrowserConsoleParams
+		if err := decode(&p); err != nil {
+			return errRes(err)
+		}
+		res, err := s.client.BrowserConsole(ctx, p)
+		if err != nil {
+			return errRes(err)
+		}
+		return okJSON(res)
+
+	case "remote_browser_network":
+		var p protocol.BrowserNetworkParams
+		if err := decode(&p); err != nil {
+			return errRes(err)
+		}
+		res, err := s.client.BrowserNetwork(ctx, p)
+		if err != nil {
+			return errRes(err)
+		}
+		return okJSON(res)
+
+	case "remote_browser_cdp":
+		var p protocol.BrowserCDPParams
+		if err := decode(&p); err != nil {
+			return errRes(err)
+		}
+		res, err := s.client.BrowserCDP(ctx, p)
+		if err != nil {
+			return errRes(err)
+		}
+		return callToolResult{Content: []toolContent{{Type: "text", Text: string(res)}}}
+
 	default:
 		if strings.HasPrefix(name, remoteCUAToolPrefix) {
 			cuaTool := strings.TrimPrefix(name, remoteCUAToolPrefix)
@@ -769,6 +933,9 @@ func mcpToolPermissionID(mcpName string) string {
 	if strings.HasPrefix(mcpName, remoteCUAToolPrefix) {
 		return "cua." + strings.TrimPrefix(mcpName, remoteCUAToolPrefix)
 	}
+	if strings.HasPrefix(mcpName, remoteBrowserToolPrefix) {
+		return "browser." + strings.TrimPrefix(mcpName, remoteBrowserToolPrefix)
+	}
 	return ""
 }
 
@@ -819,6 +986,20 @@ func (s *Server) listTools(ctx context.Context) []toolDef {
 					Description: desc,
 					InputSchema: schema,
 				})
+			}
+		}
+	}
+
+	if perms.GroupAllowed(protocol.PermGroupBrowser) {
+		brCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		brCap, err := s.client.BrowserStatus(brCtx)
+		cancel()
+		if err == nil && brCap != nil && brCap.Enabled && brCap.Connected {
+			for _, bd := range s.browserToolDefinitions() {
+				if pid := mcpToolPermissionID(bd.Name); pid != "" && !perms.Allows(pid) {
+					continue
+				}
+				defs = append(defs, bd)
 			}
 		}
 	}
@@ -1165,6 +1346,151 @@ func (s *Server) toolDefinitions() []toolDef {
 				"local_path":    map[string]any{"type": "string", "description": "Optional path on the local host to also save the screenshot file."},
 				"include_image": map[string]any{"type": "boolean", "description": "Include MCP image block in response (default true)."},
 			}),
+		},
+	}
+}
+
+func (s *Server) browserToolDefinitions() []toolDef {
+	obj := func(props map[string]any, required ...string) map[string]any {
+		m := map[string]any{
+			"type":       "object",
+			"properties": props,
+		}
+		if len(required) > 0 {
+			m["required"] = required
+		}
+		return m
+	}
+	tabProps := func(extra map[string]any) map[string]any {
+		props := map[string]any{
+			"tab_id":     map[string]any{"type": "integer", "description": "Shared browser tab ID (from remote_browser_tabs or remote_browser_open)."},
+			"browser_id": map[string]any{"type": "integer", "description": "Optional connected browser ID when multiple browsers are connected."},
+		}
+		for k, v := range extra {
+			props[k] = v
+		}
+		return props
+	}
+
+	return []toolDef{
+		{
+			Name:        "remote_browser_tabs",
+			Description: "[Remote Browser] List all tabs currently shared in the 'RemKit' tab group on the remote machine's Chrome/Edge browser.",
+			InputSchema: obj(map[string]any{}),
+		},
+		{
+			Name:        "remote_browser_open",
+			Description: "[Remote Browser] Open a new shared tab in the 'RemKit' tab group on the remote browser.",
+			InputSchema: obj(map[string]any{
+				"url":        map[string]any{"type": "string", "description": "URL to open (e.g. http://localhost:3000)."},
+				"active":     map[string]any{"type": "boolean", "description": "Focus the new tab (default true)."},
+				"browser_id": map[string]any{"type": "integer", "description": "Optional browser ID."},
+			}),
+		},
+		{
+			Name:        "remote_browser_close",
+			Description: "[Remote Browser] Close a shared tab in the remote browser.",
+			InputSchema: obj(tabProps(nil), "tab_id"),
+		},
+		{
+			Name:        "remote_browser_navigate",
+			Description: "[Remote Browser] Navigate a shared tab to a URL or trigger back/forward/reload.",
+			InputSchema: obj(tabProps(map[string]any{
+				"url":    map[string]any{"type": "string", "description": "Target URL to navigate to."},
+				"action": map[string]any{"type": "string", "description": "History/reload action: back, forward, or reload."},
+			}), "tab_id"),
+		},
+		{
+			Name:        "remote_browser_snapshot",
+			Description: "[Remote Browser] Capture a compact snapshot of visible interactive elements (each assigned a ref like e1, e2 for click/type/scroll) plus optional page text excerpt.",
+			InputSchema: obj(tabProps(map[string]any{
+				"max_elements": map[string]any{"type": "integer", "description": "Max interactive elements to return (default 150, max 500)."},
+				"include_text": map[string]any{"type": "boolean", "description": "Include visible page text excerpt (up to 4000 chars)."},
+			}), "tab_id"),
+		},
+		{
+			Name:        "remote_browser_screenshot",
+			Description: "[Remote Browser] Capture a PNG/JPEG screenshot of a shared tab and return it as an MCP image block.",
+			InputSchema: obj(tabProps(map[string]any{
+				"format":    map[string]any{"type": "string", "description": "Image format: png (default) or jpeg."},
+				"quality":   map[string]any{"type": "integer", "description": "JPEG quality 1-100 (default 82)."},
+				"full_page": map[string]any{"type": "boolean", "description": "Capture full scrollable page beyond viewport."},
+			}), "tab_id"),
+		},
+		{
+			Name:        "remote_browser_click",
+			Description: "[Remote Browser] Click an element by ref (from remote_browser_snapshot), CSS selector, or viewport coordinates (x, y).",
+			InputSchema: obj(tabProps(map[string]any{
+				"ref":         map[string]any{"type": "string", "description": "Element ref from remote_browser_snapshot (e.g. e12)."},
+				"selector":    map[string]any{"type": "string", "description": "CSS selector (alternative to ref)."},
+				"x":           map[string]any{"type": "number", "description": "Viewport X coordinate (alternative to ref/selector)."},
+				"y":           map[string]any{"type": "number", "description": "Viewport Y coordinate (alternative to ref/selector)."},
+				"button":      map[string]any{"type": "string", "description": "Mouse button: left (default), right, or middle."},
+				"click_count": map[string]any{"type": "integer", "description": "1 (default) for single click, 2 for double click."},
+			}), "tab_id"),
+		},
+		{
+			Name:        "remote_browser_type",
+			Description: "[Remote Browser] Focus an element (by ref or CSS selector) and insert text, optionally clearing existing value and pressing Enter.",
+			InputSchema: obj(tabProps(map[string]any{
+				"ref":      map[string]any{"type": "string", "description": "Element ref from remote_browser_snapshot."},
+				"selector": map[string]any{"type": "string", "description": "CSS selector (alternative to ref)."},
+				"text":     map[string]any{"type": "string", "description": "Text to type."},
+				"clear":    map[string]any{"type": "boolean", "description": "Clear existing input value before typing."},
+				"submit":   map[string]any{"type": "boolean", "description": "Press Enter after typing."},
+			}), "tab_id", "text"),
+		},
+		{
+			Name:        "remote_browser_press",
+			Description: "[Remote Browser] Press a keyboard key or shortcut chord (e.g. Enter, Escape, Tab, Control+a, Meta+c) in the shared tab.",
+			InputSchema: obj(tabProps(map[string]any{
+				"key": map[string]any{"type": "string", "description": "Key or chord such as Enter, Escape, Tab, ArrowDown, Control+a."},
+			}), "tab_id", "key"),
+		},
+		{
+			Name:        "remote_browser_scroll",
+			Description: "[Remote Browser] Scroll the page or a specific scrollable element (by ref or CSS selector).",
+			InputSchema: obj(tabProps(map[string]any{
+				"ref":       map[string]any{"type": "string", "description": "Optional scrollable element ref."},
+				"selector":  map[string]any{"type": "string", "description": "Optional scrollable element CSS selector."},
+				"direction": map[string]any{"type": "string", "description": "Scroll direction: down (default), up, left, or right."},
+				"amount":    map[string]any{"type": "integer", "description": "Scroll distance in pixels (default 500)."},
+			}), "tab_id"),
+		},
+		{
+			Name:        "remote_browser_evaluate",
+			Description: "[Remote Browser] Evaluate a JavaScript expression in the shared tab (supports async promises and returns JSON value).",
+			InputSchema: obj(tabProps(map[string]any{
+				"expression": map[string]any{"type": "string", "description": "JavaScript expression to evaluate."},
+			}), "tab_id", "expression"),
+		},
+		{
+			Name:        "remote_browser_console",
+			Description: "[Remote Browser] Read captured console messages and uncaught page exceptions for a shared tab.",
+			InputSchema: obj(tabProps(map[string]any{
+				"level": map[string]any{"type": "string", "description": "Optional level filter (error, warning, log, info)."},
+				"limit": map[string]any{"type": "integer", "description": "Max entries to return (default 50)."},
+				"clear": map[string]any{"type": "boolean", "description": "Clear buffered console entries after reading."},
+			}), "tab_id"),
+		},
+		{
+			Name:        "remote_browser_network",
+			Description: "[Remote Browser] Read captured network requests, HTTP status codes, and failures for a shared tab.",
+			InputSchema: obj(tabProps(map[string]any{
+				"url_contains": map[string]any{"type": "string", "description": "Filter requests whose URL contains this substring."},
+				"failed_only":  map[string]any{"type": "boolean", "description": "Only return failed or HTTP >= 400 requests."},
+				"limit":        map[string]any{"type": "integer", "description": "Max entries to return (default 50)."},
+				"clear":        map[string]any{"type": "boolean", "description": "Clear buffered network entries after reading."},
+			}), "tab_id"),
+		},
+		{
+			Name:        "remote_browser_cdp",
+			Description: "[Remote Browser] Send a raw Chrome DevTools Protocol (CDP 1.3) command to a shared tab.",
+			InputSchema: obj(tabProps(map[string]any{
+				"method":     map[string]any{"type": "string", "description": "CDP method name (e.g. Network.getResponseBody, DOM.getDocument)."},
+				"params":     map[string]any{"type": "object", "description": "Optional CDP command parameters object."},
+				"session_id": map[string]any{"type": "string", "description": "Optional child frame/worker CDP sessionId."},
+			}), "tab_id", "method"),
 		},
 	}
 }

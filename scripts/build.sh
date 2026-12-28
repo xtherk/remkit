@@ -125,7 +125,11 @@ build_target() {
     done
     rm -rf "$out_dir/skills/remkit"
     cp -r "$ROOT/skills/remkit" "$out_dir/skills/remkit"
-    echo "  Bundled docs/ + skills/remkit/ -> $out_dir"
+    if [ -d "$ROOT/browser_extension" ]; then
+        rm -rf "$out_dir/browser_extension"
+        cp -r "$ROOT/browser_extension" "$out_dir/browser_extension"
+    fi
+    echo "  Bundled docs/ + skills/remkit/ + browser_extension/ -> $out_dir"
 }
 
 usage() {

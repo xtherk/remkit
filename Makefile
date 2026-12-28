@@ -15,6 +15,7 @@ build: sync-skill
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o $(DIST)/remkit-agent ./cmd/remkit-agent
 	cp docs/AI-CLI-GUIDE.md docs/AI-MCP-GUIDE.md docs/AI-CUA-GUIDE.md docs/AI-SETUP-GUIDE.md $(DIST)/docs/
 	rm -rf $(DIST)/skills/remkit && cp -r skills/remkit $(DIST)/skills/remkit
+	rm -rf $(DIST)/browser_extension && cp -r browser_extension $(DIST)/browser_extension
 
 build-all: sync-skill
 	@for target in windows/amd64 linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
@@ -51,6 +52,7 @@ build-all: sync-skill
 		fi; \
 		cp docs/AI-CLI-GUIDE.md docs/AI-MCP-GUIDE.md docs/AI-CUA-GUIDE.md docs/AI-SETUP-GUIDE.md "$$OUT/docs/"; \
 		rm -rf "$$OUT/skills/remkit" && cp -r skills/remkit "$$OUT/skills/remkit"; \
+		rm -rf "$$OUT/browser_extension" && cp -r browser_extension "$$OUT/browser_extension"; \
 	done
 
 test:

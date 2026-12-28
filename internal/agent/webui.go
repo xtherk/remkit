@@ -38,6 +38,7 @@ func (a *Agent) registerWebRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(protocol.AdminPrefix+"/mcp/call", a.requireAuth(a.handleAdminMCPCall))
 	mux.HandleFunc(protocol.AdminPrefix+"/mcp/import", a.requireAuth(a.handleAdminMCPImport))
 	mux.HandleFunc(protocol.AdminPrefix+"/mcp/settings", a.requireAuth(a.handleAdminMCPSettings))
+	mux.HandleFunc(protocol.AdminPrefix+"/browser/install-host", a.requireAuth(a.handleAdminBrowserHost))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -401,6 +402,26 @@ func (a *Agent) handleAdminMCPSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, updated)
 
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (a *Agent) handleAdminBrowserHost(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodPost:
+		res, err := InstallBrowserHost("")
+		if err != nil {
+			writeAdminErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	case http.MethodDelete:
+		if err := UninstallBrowserHost(); err != nil {
+			writeAdminErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"uninstalled": true})
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}

@@ -80,6 +80,7 @@ func (a *Agent) SysInfo() *protocol.SysInfoResult {
 		VSInstances:    vsInstances,
 		Screen:         a.ScreenCapability(),
 		CUA:            a.CUACapability(false),
+		Browser:        a.BrowserCapability(),
 		Permissions:    permsPtr,
 		MCPServers:     a.mcpProxy.count(),
 	}

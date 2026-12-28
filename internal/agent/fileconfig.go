@@ -27,6 +27,8 @@ type FileConfig struct {
 	Screen         *bool                    `json:"screen,omitempty"`
 	CUA            *bool                    `json:"cua,omitempty"`
 	CUABin         string                   `json:"cua_bin,omitempty"`
+	Browser              *bool                    `json:"browser,omitempty"`
+	BrowserCompatBaoCode *bool                    `json:"browser_compat_baocode,omitempty"`
 	Permissions    *protocol.ToolPermissions `json:"permissions,omitempty"`
 	MCPServers     []protocol.MCPServerConfig `json:"mcp_servers,omitempty"`
 	MCPHub         *protocol.MCPHubSettings  `json:"mcp_hub,omitempty"`
@@ -52,6 +54,8 @@ type RuntimeSettings struct {
 	Screen         bool
 	CUA            bool
 	CUABin         string
+	Browser              bool
+	BrowserCompatBaoCode bool
 	Permissions    protocol.ToolPermissions
 	MCPServers     []protocol.MCPServerConfig
 	MCPHub         protocol.MCPHubSettings
@@ -74,6 +78,8 @@ type CLIOverrides struct {
 	Screen        *bool
 	CUA           *bool
 	CUABin        *string
+	Browser              *bool
+	BrowserCompatBaoCode *bool
 	TLSSelfSigned *bool
 	TLSHosts      *string
 	TLSCert       *string
@@ -159,10 +165,12 @@ func MergeRuntimeSettings(fc *FileConfig, getenv func(string) string, cli CLIOve
 
 	// 1. Defaults
 	s := RuntimeSettings{
-		Listen: "127.0.0.1:9876",
-		WebUI:  true,
-		Screen: true,
-		CUA:    true,
+		Listen:  "127.0.0.1:9876",
+		WebUI:   true,
+		Screen:  true,
+		CUA:     true,
+		Browser:              true,
+		BrowserCompatBaoCode: true,
 		MCPHub: protocol.MCPHubSettings{
 			IncludeAgentTools: true,
 		},
@@ -207,6 +215,12 @@ func MergeRuntimeSettings(fc *FileConfig, getenv func(string) string, cli CLIOve
 	}
 	if v := strings.TrimSpace(fc.CUABin); v != "" {
 		s.CUABin = v
+	}
+	if fc.Browser != nil {
+		s.Browser = *fc.Browser
+	}
+	if fc.BrowserCompatBaoCode != nil {
+		s.BrowserCompatBaoCode = *fc.BrowserCompatBaoCode
 	}
 	if fc.Permissions != nil {
 		s.Permissions = normalizeToolPermissions(*fc.Permissions)
@@ -264,6 +278,12 @@ func MergeRuntimeSettings(fc *FileConfig, getenv func(string) string, cli CLIOve
 	if v := strings.TrimSpace(getenv("REMKIT_CUA_BIN")); v != "" {
 		s.CUABin = v
 	}
+	if b, ok := parseEnvBool(getenv("REMKIT_BROWSER")); ok {
+		s.Browser = b
+	}
+	if b, ok := parseEnvBool(getenv("REMKIT_BROWSER_COMPAT_BAOCODE")); ok {
+		s.BrowserCompatBaoCode = b
+	}
 	if b, ok := parseEnvBool(getenv("REMKIT_TLS_SELF_SIGNED")); ok {
 		s.TLSSelfSigned = b
 	}
@@ -310,6 +330,12 @@ func MergeRuntimeSettings(fc *FileConfig, getenv func(string) string, cli CLIOve
 	}
 	if cli.CUABin != nil {
 		s.CUABin = strings.TrimSpace(*cli.CUABin)
+	}
+	if cli.Browser != nil {
+		s.Browser = *cli.Browser
+	}
+	if cli.BrowserCompatBaoCode != nil {
+		s.BrowserCompatBaoCode = *cli.BrowserCompatBaoCode
 	}
 	if cli.TLSSelfSigned != nil {
 		s.TLSSelfSigned = *cli.TLSSelfSigned

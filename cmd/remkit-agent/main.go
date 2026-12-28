@@ -38,6 +38,18 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "browser-host":
+			if err := agent.RunBrowserHost(os.Stdin, os.Stdout, os.Args[2:]); err != nil {
+				fmt.Fprintf(os.Stderr, "remkit-agent browser-host: %v\n", err)
+				os.Exit(1)
+			}
+			return
+		case "browser":
+			if err := runAgentBrowser(os.Args[2:]); err != nil {
+				fmt.Fprintf(os.Stderr, "remkit-agent browser: %v\n", err)
+				os.Exit(1)
+			}
+			return
 		case "version":
 			fmt.Printf("remkit-agent %s\n", protocol.Version)
 			return
@@ -63,6 +75,9 @@ func main() {
 		cuaEnabled    = flag.Bool("cua", true, "Enable open-computer-use (ocu) desktop automation when binary is present (or REMKIT_CUA=false)")
 		noCUA         = flag.Bool("no-cua", false, "Disable open-computer-use (ocu) integration (shorthand for --cua=false)")
 		cuaBin        = flag.String("cua-bin", "", "Path to open-computer-use / ocu executable (or REMKIT_CUA_BIN)")
+		browserEnable = flag.Bool("browser", true, "Enable RemKit Browser Bridge for Chrome/Edge extension (or REMKIT_BROWSER=false)")
+		noBrowser     = flag.Bool("no-browser", false, "Disable RemKit Browser Bridge (shorthand for --browser=false)")
+		browserCompat = flag.Bool("browser-compat-baocode", true, "Also accept connections from an already-installed BaoCode browser extension when BaoCode Desktop is not running")
 		tlsSelfSigned = flag.Bool("tls-self-signed", false, "Enable HTTPS with an auto-generated self-signed TLS certificate")
 		tlsHosts      = flag.String("tls-hosts", "", "Comma-separated extra IPs or hostnames for self-signed TLS certificate")
 		tlsCert       = flag.String("tls-cert", "", "Path to TLS certificate PEM file")
@@ -184,6 +199,15 @@ func main() {
 	if visited["cua-bin"] {
 		overrides.CUABin = cuaBin
 	}
+	if visited["browser"] {
+		overrides.Browser = browserEnable
+	}
+	if visited["no-browser"] && *noBrowser {
+		overrides.Browser = agent.BoolPtr(false)
+	}
+	if visited["browser-compat-baocode"] {
+		overrides.BrowserCompatBaoCode = browserCompat
+	}
 	if visited["tls-self-signed"] {
 		overrides.TLSSelfSigned = tlsSelfSigned
 	}
@@ -233,6 +257,8 @@ func main() {
 		Screen:         agent.BoolPtr(settings.Screen),
 		CUA:            agent.BoolPtr(settings.CUA),
 		CUABin:         settings.CUABin,
+		Browser:              agent.BoolPtr(settings.Browser),
+		BrowserCompatBaoCode: agent.BoolPtr(settings.BrowserCompatBaoCode),
 		Permissions:    &settings.Permissions,
 		MCPServers:     settings.MCPServers,
 		MCPHub:         &settings.MCPHub,
@@ -346,6 +372,21 @@ func main() {
 			fmt.Printf("  Computer Use   : enabled (%s%s -> %s%s)\n", cc.Provider, ver, cc.Binary, tag)
 		} else {
 			fmt.Printf("  Computer Use   : unavailable (%s)\n", cc.Reason)
+		}
+	}
+	if bc := ag.BrowserCapability(); bc != nil {
+		if !bc.Enabled {
+			fmt.Printf("  Browser Bridge : disabled\n")
+		} else {
+			compatTag := ""
+			if bc.CompatBaoCode {
+				compatTag = " + BaoCode compat"
+			}
+			if bc.HostInstalled {
+				fmt.Printf("  Browser Bridge : ready (host=%s%s)\n", bc.HostName, compatTag)
+			} else {
+				fmt.Printf("  Browser Bridge : listening%s (run 'remkit-agent browser install-host' to register host)\n", compatTag)
+			}
 		}
 	}
 	if perms := ag.Permissions(); perms.IsRestricted() {
@@ -480,6 +521,7 @@ Usage:
   remkit-agent [flags]                  Start the agent server (foreground)
   remkit-agent init [flags]             Interactive (or --non-interactive) config & port check wizard
   remkit-agent service <action> [flags] Manage background auto-start service (install|uninstall|start|stop|restart|status)
+  remkit-agent browser <action> [flags] Manage Chrome/Edge Native Messaging host (install-host|uninstall-host|status)
   remkit-agent version                  Print version and exit
 
 Config File Precedence:

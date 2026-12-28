@@ -33,6 +33,8 @@ type Config struct {
 	Screen         *bool  // Enable screen/window capture (defaults to true when nil)
 	CUA            *bool                     // Enable open-computer-use integration when binary is present (defaults to true when nil)
 	CUABin         string                     // Optional explicit path to open-computer-use (ocu) binary
+	Browser              *bool                      // Enable RemKit Browser Bridge (defaults to true when nil)
+	BrowserCompatBaoCode *bool                      // Also listen for BaoCode browser extension when BaoCode Desktop isn't running (defaults to true when nil)
 	Permissions    *protocol.ToolPermissions  // Optional initial global tool permissions (defaults to full access)
 	MCPServers     []protocol.MCPServerConfig // Optional upstream MCP servers to forward
 	MCPHub         *protocol.MCPHubSettings   // Optional settings for aggregated /mcp endpoint
@@ -48,6 +50,7 @@ type Agent struct {
 	screenEnabled  bool
 	screen         screenBackend
 	cua               *cuaBridge
+	browser           *browserBridge
 	mcpProxy          *mcpProxyManager
 	mcpHub            protocol.MCPHubSettings
 	builtinMCPHandler http.Handler
@@ -73,6 +76,14 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.CUA != nil {
 		cuaEnabled = *cfg.CUA
 	}
+	browserEnabled := true
+	if cfg.Browser != nil {
+		browserEnabled = *cfg.Browser
+	}
+	browserCompatBaoCode := true
+	if cfg.BrowserCompatBaoCode != nil {
+		browserCompatBaoCode = *cfg.BrowserCompatBaoCode
+	}
 	var perms protocol.ToolPermissions
 	if cfg.Permissions != nil {
 		perms = cfg.Permissions.Normalize()
@@ -88,6 +99,7 @@ func New(cfg Config) (*Agent, error) {
 		webUI:         cfg.WebUI,
 		screenEnabled: screenEnabled,
 		cua:           newCUABridge(cuaEnabled, cfg.CUABin),
+		browser:       newBrowserBridge(browserEnabled, browserCompatBaoCode),
 		mcpProxy:      newMCPProxyManager(cfg.MCPServers),
 		mcpHub:        mcpHub,
 		permissions:   perms,
@@ -427,6 +439,89 @@ func (a *Agent) dispatch(r *http.Request, method string, rawParams json.RawMessa
 
 	case "cua.doctor":
 		return wrapRes(a.CUADoctor(r.Context()))
+
+	case "browser.status":
+		return a.BrowserCapability(), nil
+	case "browser.tabs":
+		return wrapRes(a.BrowserTabs(r.Context()))
+	case "browser.open":
+		var p protocol.BrowserOpenParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.BrowserOpen(r.Context(), p))
+	case "browser.close":
+		var p protocol.BrowserTabParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.BrowserClose(r.Context(), p))
+	case "browser.navigate":
+		var p protocol.BrowserNavigateParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.BrowserNavigate(r.Context(), p))
+	case "browser.snapshot":
+		var p protocol.BrowserSnapshotParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.BrowserSnapshot(r.Context(), p))
+	case "browser.screenshot":
+		var p protocol.BrowserScreenshotParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.BrowserScreenshot(r.Context(), p))
+	case "browser.click":
+		var p protocol.BrowserClickParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.BrowserClick(r.Context(), p))
+	case "browser.type":
+		var p protocol.BrowserTypeParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.BrowserType(r.Context(), p))
+	case "browser.press":
+		var p protocol.BrowserPressParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.BrowserPress(r.Context(), p))
+	case "browser.scroll":
+		var p protocol.BrowserScrollParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.BrowserScroll(r.Context(), p))
+	case "browser.evaluate":
+		var p protocol.BrowserEvalParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.BrowserEvaluate(r.Context(), p))
+	case "browser.console":
+		var p protocol.BrowserConsoleParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.BrowserConsole(r.Context(), p))
+	case "browser.network":
+		var p protocol.BrowserNetworkParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.BrowserNetwork(r.Context(), p))
+	case "browser.cdp":
+		var p protocol.BrowserCDPParams
+		if err := decodeParams(rawParams, &p); err != nil {
+			return nil, invalidParamsErr(err.Error())
+		}
+		return wrapRes(a.BrowserCDP(r.Context(), p))
 
 	case "mcp.list":
 		return a.MCPList(), nil

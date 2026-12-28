@@ -539,6 +539,98 @@ func (c *Client) Permissions(ctx context.Context) (*protocol.ToolPermissions, er
 	return &res, err
 }
 
+// ---- browser.* (RemKit Browser Bridge via Chrome/Edge extension + CDP) ----
+
+func (c *Client) BrowserStatus(ctx context.Context) (*protocol.BrowserCapability, error) {
+	var res protocol.BrowserCapability
+	err := c.Call(ctx, "browser.status", nil, &res)
+	return &res, err
+}
+
+func (c *Client) BrowserTabs(ctx context.Context) (*protocol.BrowserTabsResult, error) {
+	var res protocol.BrowserTabsResult
+	err := c.Call(ctx, "browser.tabs", nil, &res)
+	return &res, err
+}
+
+func (c *Client) BrowserOpen(ctx context.Context, p protocol.BrowserOpenParams) (*protocol.BrowserTab, error) {
+	var res protocol.BrowserTab
+	err := c.Call(ctx, "browser.open", p, &res)
+	return &res, err
+}
+
+func (c *Client) BrowserClose(ctx context.Context, p protocol.BrowserTabParams) (*protocol.BrowserActionResult, error) {
+	var res protocol.BrowserActionResult
+	err := c.Call(ctx, "browser.close", p, &res)
+	return &res, err
+}
+
+func (c *Client) BrowserNavigate(ctx context.Context, p protocol.BrowserNavigateParams) (*protocol.BrowserActionResult, error) {
+	var res protocol.BrowserActionResult
+	err := c.Call(ctx, "browser.navigate", p, &res)
+	return &res, err
+}
+
+func (c *Client) BrowserSnapshot(ctx context.Context, p protocol.BrowserSnapshotParams) (*protocol.BrowserSnapshotResult, error) {
+	var res protocol.BrowserSnapshotResult
+	err := c.Call(ctx, "browser.snapshot", p, &res)
+	return &res, err
+}
+
+func (c *Client) BrowserScreenshot(ctx context.Context, p protocol.BrowserScreenshotParams) (*protocol.BrowserScreenshotResult, error) {
+	var res protocol.BrowserScreenshotResult
+	err := c.Call(ctx, "browser.screenshot", p, &res)
+	return &res, err
+}
+
+func (c *Client) BrowserClick(ctx context.Context, p protocol.BrowserClickParams) (*protocol.BrowserActionResult, error) {
+	var res protocol.BrowserActionResult
+	err := c.Call(ctx, "browser.click", p, &res)
+	return &res, err
+}
+
+func (c *Client) BrowserType(ctx context.Context, p protocol.BrowserTypeParams) (*protocol.BrowserActionResult, error) {
+	var res protocol.BrowserActionResult
+	err := c.Call(ctx, "browser.type", p, &res)
+	return &res, err
+}
+
+func (c *Client) BrowserPress(ctx context.Context, p protocol.BrowserPressParams) (*protocol.BrowserActionResult, error) {
+	var res protocol.BrowserActionResult
+	err := c.Call(ctx, "browser.press", p, &res)
+	return &res, err
+}
+
+func (c *Client) BrowserScroll(ctx context.Context, p protocol.BrowserScrollParams) (*protocol.BrowserActionResult, error) {
+	var res protocol.BrowserActionResult
+	err := c.Call(ctx, "browser.scroll", p, &res)
+	return &res, err
+}
+
+func (c *Client) BrowserEvaluate(ctx context.Context, p protocol.BrowserEvalParams) (*protocol.BrowserEvalResult, error) {
+	var res protocol.BrowserEvalResult
+	err := c.Call(ctx, "browser.evaluate", p, &res)
+	return &res, err
+}
+
+func (c *Client) BrowserConsole(ctx context.Context, p protocol.BrowserConsoleParams) (*protocol.BrowserConsoleResult, error) {
+	var res protocol.BrowserConsoleResult
+	err := c.Call(ctx, "browser.console", p, &res)
+	return &res, err
+}
+
+func (c *Client) BrowserNetwork(ctx context.Context, p protocol.BrowserNetworkParams) (*protocol.BrowserNetworkResult, error) {
+	var res protocol.BrowserNetworkResult
+	err := c.Call(ctx, "browser.network", p, &res)
+	return &res, err
+}
+
+func (c *Client) BrowserCDP(ctx context.Context, p protocol.BrowserCDPParams) (json.RawMessage, error) {
+	var res json.RawMessage
+	err := c.Call(ctx, "browser.cdp", p, &res)
+	return res, err
+}
+
 // ---- mcp.* (Forwarded upstream MCP servers) ----
 
 func (c *Client) MCPList(ctx context.Context) (*protocol.MCPListResult, error) {

@@ -293,6 +293,9 @@ func (a *Agent) ShutdownAll() {
 	if a.cua != nil {
 		a.cua.Close()
 	}
+	if a.browser != nil {
+		a.browser.close()
+	}
 	if a.mcpProxy != nil {
 		a.mcpProxy.CloseAll()
 	}

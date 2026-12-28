@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "RemKit Browser Bridge",
+  "version": "1.0.0",
+  "description": "Share selected browser tabs (in the RemKit tab group) with remkit-agent over Native Messaging and CDP.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuKwtIz52gwR/BgO0xhbs6Vxim12jqE7putoSy/54Sw4Edq+zxRLNCyDLORFDPkrluNUsxoOm/EutqkGUFI2Vn9NSysenUqROOflGkWJA13kjMEdwBez2+QLbYkphc0Fb5E7d8cPQ6Y8HIDowQpSBSvpxk8OwAE5oI/0hBDMikOWqyz8TFkHeABwGLc2xt05IlnVmkcERVD1gM9JnF4wYbDC98ysbiExmn1qyg5u0XBVpbYTJQmBFigMs0XQaFV45NBwampKGp2HQ6IbD22Z0BausIQRI8J4vMwEYFhYlZ/Pk7DLirdZeu/Bp1VKSllwRKIoO2qPfAG/EilQycN9jcwIDAQAB",
+  "minimum_chrome_version": "125",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "nativeMessaging",
+    "debugger",
+    "activeTab",
+    "tabs",
+    "tabGroups",
+    "alarms"
+  ],
+  "action": {
+    "default_title": "RemKit Browser Bridge",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
+}

@@ -280,7 +280,33 @@ Both `remkit-agent service` and `remkit service` share the exact same subcommand
 
 ---
 
-## 6. Post-Setup Verification Checklist (For AI Agents)
+## 6. Optional: RemKit Browser Bridge (Chrome / Edge Extension + BaoCode Extension Compat)
+
+To let remote AI agents directly inspect and operate real Chrome/Edge tabs on the `remkit-agent` machine (with zero Node/Playwright dependency):
+
+- **Option A — Dedicated RemKit extension (recommended, coexists with BaoCode Desktop)**:
+  1. Register the Native Messaging host (user-level, no admin/root required):
+     ```bash
+     remkit-agent browser install-host
+     ```
+     *(To remove later: `remkit-agent browser uninstall-host`.)*
+  2. Load `browser_extension/` as an unpacked extension in `chrome://extensions` or `edge://extensions` (Extension ID: `kniefdookoljpiiaocgepnpmfighdlmm`).
+  3. Click the **RemKit** toolbar icon on any tab you want to share (adds it to the blue **RemKit** tab group; other tabs remain private).
+
+- **Option B — Reuse an already-installed BaoCode browser extension (`jfjagocghaaheooicmdnhcholmgdkngk`)**:
+  - `remkit-agent` automatically listens on the BaoCode bridge endpoint (`baocode-browser.port` / `baocode-browser.sock`) whenever **BaoCode Desktop is not running** (it safely detects and never hijacks an actively running BaoCode Desktop).
+  - If BaoCode Desktop was previously installed on the machine, the existing `baocode-browser-host` connects to `remkit-agent` automatically with zero extra setup.
+  - If only the BaoCode Chrome/Edge extension was installed (without BaoCode Desktop), run:
+    ```bash
+    remkit-agent browser install-host --baocode
+    ```
+  - Disable BaoCode compat if undesired via `"browser_compat_baocode": false` in `agent.json` or `--browser-compat-baocode=false`.
+
+Once either extension connects, `remkit mcp` and `remkit-agent`'s `/mcp` automatically expose 14 `remote_browser_*` tools (`tabs`, `open`, `navigate`, `snapshot`, `screenshot`, `click`, `type`, `press`, `scroll`, `evaluate`, `console`, `network`, `close`, `cdp`), controllable via the Web Console Permission Matrix.
+
+---
+
+## 7. Post-Setup Verification Checklist (For AI Agents)
 
 After completing configuration, always verify:
 

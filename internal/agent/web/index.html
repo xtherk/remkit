@@ -1234,6 +1234,20 @@ tr.proj-off .proj-title-row strong { color: var(--text-muted); }
 
                   <div class="status-row">
                     <div class="status-row-left">
+                      <span id="ovBrowserDot" class="dot"></span>
+                      <div>
+                        <div class="status-row-name">浏览器插件</div>
+                        <div id="ovBrowserMeta" class="status-row-meta mono">-</div>
+                      </div>
+                    </div>
+                    <div class="status-row-right">
+                      <span id="ovBrowserBadge" class="tag">-</span>
+                      <button type="button" id="ovBrowserInstallBtn" class="op-link" style="display:none;" onclick="installBrowserHostUI()">注册桥接</button>
+                    </div>
+                  </div>
+
+                  <div class="status-row">
+                    <div class="status-row-left">
                       <span id="ovMCPDot" class="dot"></span>
                       <div>
                         <div class="status-row-name">MCP 转发</div>
@@ -1933,6 +1947,30 @@ function render(data) {
     cuaMeta.textContent = (cua.provider || 'open-computer-use') + (cua.bundled ? ' · bundled' : '');
   } else {
     cuaDot.className = 'dot'; cuaBadge.className = 'tag'; cuaBadge.textContent = '未安装'; cuaMeta.textContent = 'open-computer-use';
+  }
+
+  const br = info.browser || {};
+  const brDot = document.getElementById('ovBrowserDot');
+  const brBadge = document.getElementById('ovBrowserBadge');
+  const brMeta = document.getElementById('ovBrowserMeta');
+  const brBtn = document.getElementById('ovBrowserInstallBtn');
+  if (br.enabled === false) {
+    brDot.className = 'dot'; brBadge.className = 'tag'; brBadge.textContent = '已禁用'; brMeta.textContent = '--no-browser';
+    if (brBtn) brBtn.style.display = 'none';
+  } else if (br.connected) {
+    const cnt = (br.browsers || []).length;
+    const names = (br.browsers || []).map(b => (b.browser || 'Chromium') + (b.source === 'baocode' ? ' (BaoCode)' : '')).join(', ');
+    brDot.className = 'dot ok'; brBadge.className = 'tag green'; brBadge.textContent = `已连接 (${cnt})`;
+    brMeta.textContent = names || 'RemKit Browser Bridge';
+    if (brBtn) brBtn.style.display = 'none';
+  } else if (br.host_installed) {
+    brDot.className = 'dot warn'; brBadge.className = 'tag warn'; brBadge.textContent = '待连接';
+    brMeta.textContent = br.compat_baocode ? '等待 RemKit / BaoCode 浏览器扩展连接' : '请在浏览器加载 browser_extension';
+    if (brBtn) brBtn.style.display = 'none';
+  } else {
+    brDot.className = 'dot'; brBadge.className = 'tag'; brBadge.textContent = '未注册';
+    brMeta.textContent = br.host_name || 'dev.remkit.browser';
+    if (brBtn) brBtn.style.display = 'inline-block';
   }
 
   const mcpDot = document.getElementById('ovMCPDot');
@@ -2747,6 +2785,14 @@ async function toggleProjectSandbox(name, sandbox) {
     toast(sandbox ? '已开启沙箱隔离' : '已关闭沙箱隔离');
     await refreshAll();
   } catch (err) { toast(err.message, true); await refreshAll(); }
+}
+
+async function installBrowserHostUI() {
+  try {
+    await api('POST', '/browser/install-host');
+    toast('已注册浏览器 Native Messaging 桥接，请在 Chrome/Edge 加载 browser_extension');
+    await refreshAll();
+  } catch (err) { toast(err.message, true); }
 }
 
 async function setDefault(name) {
