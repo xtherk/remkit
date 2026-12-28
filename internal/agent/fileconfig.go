@@ -89,6 +89,15 @@ func DefaultAgentConfigPath() (string, error) {
 	return filepath.Join(home, ".remkit", "agent.json"), nil
 }
 
+// PortableAgentConfigPath returns <exe_dir>/agent.json next to the remkit-agent executable.
+func PortableAgentConfigPath() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("resolve executable path: %w", err)
+	}
+	return filepath.Join(filepath.Dir(exe), "agent.json"), nil
+}
+
 // ResolveAgentConfigPath finds the agent.json path using precedence:
 // 1. Explicit --config flag
 // 2. REMKIT_AGENT_CONFIG env var
@@ -101,8 +110,7 @@ func ResolveAgentConfigPath(flagPath string) (path string, explicit bool, err er
 	if p := strings.TrimSpace(os.Getenv("REMKIT_AGENT_CONFIG")); p != "" {
 		return p, true, nil
 	}
-	if exe, eerr := os.Executable(); eerr == nil {
-		portable := filepath.Join(filepath.Dir(exe), "agent.json")
+	if portable, perr := PortableAgentConfigPath(); perr == nil {
 		if info, serr := os.Stat(portable); serr == nil && !info.IsDir() {
 			return portable, false, nil
 		}

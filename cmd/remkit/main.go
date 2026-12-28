@@ -109,10 +109,16 @@ func run(args []string) error {
 	case "version":
 		fmt.Printf("remkit %s\n", protocol.Version)
 		return nil
+	case "init":
+		return runInit(g, subArgs)
+	case "service", "svc":
+		return runService(g, subArgs)
 	case "config":
 		return runConfig(g, subArgs)
 	case "mcp":
 		return runMCP(context.Background(), g, subArgs)
+	case "serve", "gateway":
+		return runServe(context.Background(), g, subArgs)
 	}
 
 	c, err := newClient(g)
@@ -168,8 +174,6 @@ func run(args []string) error {
 		return runCUA(ctx, c, g, subArgs)
 	case "shell", "sh":
 		return runShell(ctx, c, g, subArgs)
-	case "serve", "gateway":
-		return runServe(ctx, c, subArgs)
 	default:
 		return fmt.Errorf("unknown command %q (run 'remkit help')", cmd)
 	}
@@ -1299,23 +1303,49 @@ func runShell(ctx context.Context, c *client.Client, g globalOpts, args []string
 	return local.RunShell(ctx, c, os.Stdin, os.Stdout, os.Stderr, *sh, *proj)
 }
 
-func runServe(ctx context.Context, c *client.Client, args []string) error {
+func runServe(ctx context.Context, g globalOpts, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	listen := fs.String("listen", "127.0.0.1:9878", "Local loopback listen address")
-	if err := fs.Parse(args); err != nil {
+	fs.StringVar(&g.configPath, "config", g.configPath, "Path to config.json")
+	fs.StringVar(&g.target, "target", g.target, "Named remote target from config")
+	fs.StringVar(&g.target, "t", g.target, "Named remote target from config (shorthand)")
+	fs.StringVar(&g.host, "host", g.host, "Remote agent URL (or REMKIT_HOST)")
+	fs.StringVar(&g.host, "H", g.host, "Remote agent URL (shorthand)")
+	fs.StringVar(&g.token, "token", g.token, "Bearer auth token (or REMKIT_TOKEN)")
+	fs.BoolVar(&g.insecure, "insecure", g.insecure, "Skip TLS verification")
+	fs.StringVar(&g.tlsFingerprint, "tls-fingerprint", g.tlsFingerprint, "Expected SHA-256 fingerprint of remote TLS cert")
+	listen := fs.String("listen", "", "Local loopback listen address (defaults to config.json serve.listen or 127.0.0.1:9878)")
+	if err := parseInterspersed(fs, args); err != nil {
 		return err
 	}
+
+	store, _ := config.Load(g.configPath)
+	effListen := strings.TrimSpace(*listen)
+	if effListen == "" && store != nil && store.Serve != nil && strings.TrimSpace(store.Serve.Listen) != "" {
+		effListen = strings.TrimSpace(store.Serve.Listen)
+	}
+	if effListen == "" {
+		effListen = "127.0.0.1:9878"
+	}
+	if strings.TrimSpace(g.target) == "" && strings.TrimSpace(os.Getenv("REMKIT_TARGET")) == "" && store != nil && store.Serve != nil && strings.TrimSpace(store.Serve.Target) != "" {
+		g.target = strings.TrimSpace(store.Serve.Target)
+	}
+
+	c, err := newClient(g)
+	if err != nil {
+		return err
+	}
+
 	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	srv := &http.Server{
-		Addr:              *listen,
+		Addr:              effListen,
 		Handler:           local.GatewayHandler(c),
 		ReadHeaderTimeout: 30 * time.Second,
 	}
-	fmt.Fprintf(os.Stderr, "remkit local gateway listening on http://%s -> %s\n", *listen, c.BaseURL())
-	fmt.Fprintf(os.Stderr, "  RPC endpoint : http://%s%s\n", *listen, protocol.RPCEndpoint)
-	fmt.Fprintf(os.Stderr, "  MCP endpoint : http://%s/mcp\n", *listen)
+	fmt.Fprintf(os.Stderr, "remkit local gateway listening on http://%s -> %s\n", effListen, c.BaseURL())
+	fmt.Fprintf(os.Stderr, "  RPC endpoint : http://%s%s\n", effListen, protocol.RPCEndpoint)
+	fmt.Fprintf(os.Stderr, "  MCP endpoint : http://%s/mcp\n", effListen)
 
 	go func() {
 		<-sigCtx.Done()
@@ -1331,7 +1361,7 @@ func runServe(ctx context.Context, c *client.Client, args []string) error {
 
 func runMCP(ctx context.Context, g globalOpts, args []string) error {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
-	fs.StringVar(&g.configPath, "config", g.configPath, "Path to config file (default ~/.remkit/config.json)")
+	fs.StringVar(&g.configPath, "config", g.configPath, "Path to config file (precedence: --config > REMKIT_CONFIG > <exe_dir>/config.json > ~/.remkit/config.json)")
 	fs.StringVar(&g.target, "target", g.target, "Named remote target from config")
 	fs.StringVar(&g.target, "t", g.target, "Named remote target from config (shorthand)")
 	fs.StringVar(&g.host, "host", g.host, "Remote agent URL (or REMKIT_HOST)")
@@ -1339,10 +1369,31 @@ func runMCP(ctx context.Context, g globalOpts, args []string) error {
 	fs.StringVar(&g.token, "token", g.token, "Bearer auth token (or REMKIT_TOKEN)")
 	fs.BoolVar(&g.insecure, "insecure", g.insecure, "Skip TLS verification")
 	fs.StringVar(&g.tlsFingerprint, "tls-fingerprint", g.tlsFingerprint, "Expected SHA-256 fingerprint of remote TLS cert")
-	transport := fs.String("transport", "stdio", "MCP transport: stdio or http")
-	listen := fs.String("listen", "127.0.0.1:9877", "Listen address when --transport http")
+	transport := fs.String("transport", "", "MCP transport: stdio or http (defaults to config.json mcp.transport or stdio)")
+	listen := fs.String("listen", "", "Listen address when --transport http (defaults to config.json mcp.listen or 127.0.0.1:9877)")
 	if err := parseInterspersed(fs, args); err != nil {
 		return err
+	}
+
+	store, _ := config.Load(g.configPath)
+	effTransport := strings.ToLower(strings.TrimSpace(*transport))
+	if effTransport == "" && store != nil && store.MCP != nil && strings.TrimSpace(store.MCP.Transport) != "" {
+		effTransport = strings.ToLower(strings.TrimSpace(store.MCP.Transport))
+	}
+	if effTransport == "" {
+		effTransport = "stdio"
+	}
+
+	effListen := strings.TrimSpace(*listen)
+	if effListen == "" && store != nil && store.MCP != nil && strings.TrimSpace(store.MCP.Listen) != "" {
+		effListen = strings.TrimSpace(store.MCP.Listen)
+	}
+	if effListen == "" {
+		effListen = "127.0.0.1:9877"
+	}
+
+	if strings.TrimSpace(g.target) == "" && strings.TrimSpace(os.Getenv("REMKIT_TARGET")) == "" && store != nil && store.MCP != nil && strings.TrimSpace(store.MCP.Target) != "" {
+		g.target = strings.TrimSpace(store.MCP.Target)
 	}
 
 	c, err := newClient(g)
@@ -1351,7 +1402,7 @@ func runMCP(ctx context.Context, g globalOpts, args []string) error {
 	}
 
 	srv := mcp.NewServer(c, os.Stdin, os.Stdout)
-	switch *transport {
+	switch effTransport {
 	case "stdio":
 		return srv.Serve(ctx)
 	case "http":
@@ -1362,11 +1413,11 @@ func runMCP(ctx context.Context, g globalOpts, args []string) error {
 		mux.Handle("/mcp", mcpH)
 		mux.Handle("/mcp/", mcpH)
 		httpSrv := &http.Server{
-			Addr:              *listen,
+			Addr:              effListen,
 			Handler:           mux,
 			ReadHeaderTimeout: 30 * time.Second,
 		}
-		fmt.Fprintf(os.Stderr, "remkit MCP HTTP server listening on http://%s/mcp -> %s\n", *listen, c.BaseURL())
+		fmt.Fprintf(os.Stderr, "remkit MCP HTTP server listening on http://%s/mcp -> %s\n", effListen, c.BaseURL())
 		go func() {
 			<-sigCtx.Done()
 			shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -1378,7 +1429,7 @@ func runMCP(ctx context.Context, g globalOpts, args []string) error {
 		}
 		return nil
 	default:
-		return fmt.Errorf("unknown --transport %q (expected stdio or http)", *transport)
+		return fmt.Errorf("unknown --transport %q (expected stdio or http)", effTransport)
 	}
 }
 
@@ -1399,6 +1450,9 @@ Global Flags:
       --json                 Print raw JSON output
 
 Commands:
+  init                       Interactive setup wizard (config.json, port check, AI client snippet, optional HTTP MCP service)
+  service install|uninstall|start|stop|restart|status
+                             Manage HTTP MCP daemon as an auto-start background service (stdio mode needs no service)
   config set|list|use|rm     Manage saved remote targets
   project list|add|rm|default Manage projects registered on the remote agent
   session create|list|chdir|close Manage isolated remote sessions

@@ -24,9 +24,32 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "init":
+			if err := runAgentInit(os.Args[2:]); err != nil {
+				fmt.Fprintf(os.Stderr, "remkit-agent init: %v\n", err)
+				os.Exit(1)
+			}
+			return
+		case "service", "svc":
+			if err := runAgentService(os.Args[2:]); err != nil {
+				fmt.Fprintf(os.Stderr, "remkit-agent service: %v\n", err)
+				os.Exit(1)
+			}
+			return
+		case "version":
+			fmt.Printf("remkit-agent %s\n", protocol.Version)
+			return
+		case "help":
+			printAgentUsage()
+			return
+		}
+	}
+
 	var (
-		configPath    = flag.String("config", "", "Path to agent.json config file (defaults to <exe_dir>/agent.json or ~/.remkit/agent.json)")
-		initConfig    = flag.Bool("init", false, "Generate a starter agent.json config file with a persistent random token and exit")
+		configPath    = flag.String("config", "", "Path to agent.json config file (precedence: --config > REMKIT_AGENT_CONFIG > <exe_dir>/agent.json > ~/.remkit/agent.json)")
+		initConfig    = flag.Bool("init", false, "Generate a starter agent.json config file with a persistent random token and exit (legacy non-interactive shorthand; prefer 'remkit-agent init')")
 		name          = flag.String("name", "", "Friendly name for this machine (e.g. win-dev, linux-build)")
 		description   = flag.String("description", "", "Short description of this machine")
 		listen        = flag.String("listen", "127.0.0.1:9876", "Address to listen on (use 0.0.0.0:9876 for LAN access)")
@@ -46,6 +69,7 @@ func main() {
 		tlsKey        = flag.String("tls-key", "", "Path to TLS private key PEM file")
 		showVersion   = flag.Bool("version", false, "Print version and exit")
 	)
+	flag.Usage = printAgentUsage
 	flag.Parse()
 
 	if *showVersion {
@@ -282,7 +306,21 @@ func main() {
 	if cfgExisted {
 		fmt.Printf("  Config File    : %s\n", resolvedCfgPath)
 	}
-	fmt.Printf("  Project Dir    : %s (default=%s, total=%d)\n", ag.Project(), ag.DefaultProjectName(), len(ag.ProjectList().Projects))
+	allProjs := ag.AdminProjectList().Projects
+	enabledProjs := ag.ProjectList().Projects
+	projDisplay := ag.Project()
+	defProjName := ag.DefaultProjectName()
+	if projDisplay == "" {
+		projDisplay = "(none enabled)"
+	}
+	if defProjName == "" {
+		defProjName = "none"
+	}
+	if len(enabledProjs) < len(allProjs) {
+		fmt.Printf("  Project Dir    : %s (default=%s, enabled=%d/%d)\n", projDisplay, defProjName, len(enabledProjs), len(allProjs))
+	} else {
+		fmt.Printf("  Project Dir    : %s (default=%s, total=%d)\n", projDisplay, defProjName, len(allProjs))
+	}
 	fmt.Printf("  Sandbox Mode   : %v\n", settings.Sandbox)
 	if sc := ag.ScreenCapability(); sc != nil {
 		if !sc.Enabled {
@@ -434,3 +472,23 @@ type inProcessResponseWriter struct {
 func (w *inProcessResponseWriter) Header() http.Header         { return w.header }
 func (w *inProcessResponseWriter) WriteHeader(code int)        { w.status = code }
 func (w *inProcessResponseWriter) Write(p []byte) (int, error) { return w.buf.Write(p) }
+
+func printAgentUsage() {
+	fmt.Fprintf(os.Stderr, `remkit-agent v%s - Remote Development & MCP Forwarding Agent
+
+Usage:
+  remkit-agent [flags]                  Start the agent server (foreground)
+  remkit-agent init [flags]             Interactive (or --non-interactive) config & port check wizard
+  remkit-agent service <action> [flags] Manage background auto-start service (install|uninstall|start|stop|restart|status)
+  remkit-agent version                  Print version and exit
+
+Config File Precedence:
+  1. --config <path>
+  2. REMKIT_AGENT_CONFIG environment variable
+  3. <exe_dir>/agent.json (portable, if present)
+  4. ~/.remkit/agent.json (lowest priority fallback)
+
+Flags:
+`, protocol.Version)
+	flag.PrintDefaults()
+}

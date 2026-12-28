@@ -18,10 +18,26 @@ type Target struct {
 	TLSFingerprint string `json:"tls_fingerprint,omitempty"`
 }
 
-// Store holds named remote targets (~/.remkit/config.json).
+// MCPConfig persists local `remkit mcp` defaults so transport, listen IP/port, and target
+// can be modified directly in config.json without changing service or CLI commands.
+type MCPConfig struct {
+	Transport string `json:"transport,omitempty"` // "stdio" (default) or "http"
+	Listen    string `json:"listen,omitempty"`    // e.g. "127.0.0.1:9877" (for http transport)
+	Target    string `json:"target,omitempty"`    // optional target override for mcp
+}
+
+// ServeConfig persists local `remkit serve` gateway defaults.
+type ServeConfig struct {
+	Listen string `json:"listen,omitempty"` // e.g. "127.0.0.1:9878"
+	Target string `json:"target,omitempty"` // optional target override for serve
+}
+
+// Store holds named remote targets and persistent local client settings (config.json).
 type Store struct {
 	Default string            `json:"default,omitempty"`
 	Targets map[string]Target `json:"targets"`
+	MCP     *MCPConfig        `json:"mcp,omitempty"`
+	Serve   *ServeConfig      `json:"serve,omitempty"`
 }
 
 func DefaultPath() (string, error) {
@@ -32,20 +48,42 @@ func DefaultPath() (string, error) {
 	return filepath.Join(home, ".remkit", "config.json"), nil
 }
 
+// PortablePath returns <exe_dir>/config.json next to the remkit executable.
+func PortablePath() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("resolve executable path: %w", err)
+	}
+	return filepath.Join(filepath.Dir(exe), "config.json"), nil
+}
+
+// ResolvePath resolves config.json using unified precedence:
+// 1. Explicit --config flag
+// 2. REMKIT_CONFIG environment variable
+// 3. <exe_dir>/config.json next to the remkit binary (if it exists)
+// 4. ~/.remkit/config.json (lowest priority fallback)
+func ResolvePath(flagPath string) (path string, explicit bool, err error) {
+	if p := strings.TrimSpace(flagPath); p != "" {
+		return p, true, nil
+	}
+	if p := strings.TrimSpace(os.Getenv("REMKIT_CONFIG")); p != "" {
+		return p, true, nil
+	}
+	if portable, perr := PortablePath(); perr == nil {
+		if info, serr := os.Stat(portable); serr == nil && !info.IsDir() {
+			return portable, false, nil
+		}
+	}
+	def, err := DefaultPath()
+	return def, false, err
+}
+
 func Load(path string) (*Store, error) {
-	if path == "" {
-		if envPath := strings.TrimSpace(os.Getenv("REMKIT_CONFIG")); envPath != "" {
-			path = envPath
-		}
+	resolved, _, err := ResolvePath(path)
+	if err != nil {
+		return nil, err
 	}
-	if path == "" {
-		var err error
-		path, err = DefaultPath()
-		if err != nil {
-			return nil, err
-		}
-	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(resolved)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return &Store{Targets: make(map[string]Target)}, nil
@@ -54,7 +92,7 @@ func Load(path string) (*Store, error) {
 	}
 	var s Store
 	if err := json.Unmarshal(data, &s); err != nil {
-		return nil, fmt.Errorf("parse config %s: %w", path, err)
+		return nil, fmt.Errorf("parse config %s: %w", resolved, err)
 	}
 	if s.Targets == nil {
 		s.Targets = make(map[string]Target)
@@ -63,19 +101,11 @@ func Load(path string) (*Store, error) {
 }
 
 func Save(path string, s *Store) error {
-	if path == "" {
-		if envPath := strings.TrimSpace(os.Getenv("REMKIT_CONFIG")); envPath != "" {
-			path = envPath
-		}
+	resolved, _, err := ResolvePath(path)
+	if err != nil {
+		return err
 	}
-	if path == "" {
-		var err error
-		path, err = DefaultPath()
-		if err != nil {
-			return err
-		}
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(resolved), 0o700); err != nil {
 		return err
 	}
 	if s.Targets == nil {
@@ -85,7 +115,7 @@ func Save(path string, s *Store) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0o600)
+	return os.WriteFile(resolved, append(data, '\n'), 0o600)
 }
 
 // Resolve merges config file target, environment variables, and explicit overrides.

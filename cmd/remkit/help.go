@@ -32,6 +32,33 @@ func wantsSubcommandHelp(cmd string, args []string) bool {
 
 func printSubcommandHelp(w io.Writer, cmd string) bool {
 	switch cmd {
+	case "init":
+		fmt.Fprint(w, `Usage:
+  remkit init [flags]
+
+Interactive (or --non-interactive) setup wizard that configures config.json, tests
+connectivity, validates local port availability (for HTTP MCP mode), outputs Codex/Claude
+client configs, and optionally installs an auto-start background service (HTTP MCP only).
+
+Key Flags:
+  --config PATH              Explicit config.json path
+  --portable                 Save config.json next to the remkit executable
+  --target NAME              Target alias (default: remote)
+  --host URL                 Remote remkit-agent URL
+  --token TOKEN              Remote remkit-agent Bearer token
+  --mode stdio|http|direct   MCP mode (stdio needs NO service/port; http supports service install)
+  --listen HOST:PORT         Local HTTP MCP listen address (persisted to config.json, default 127.0.0.1:9877)
+  --install-service          Install and start HTTP MCP background service (only with --mode http)
+  --non-interactive          Run without interactive prompts (ideal for AI agents & automation)
+  --skip-port-check          Skip local TCP port occupancy check
+  --skip-ping                Skip remote connectivity ping check
+`)
+		return true
+
+	case "service", "svc":
+		printRemkitServiceHelp()
+		return true
+
 	case "config":
 		fmt.Fprint(w, `Usage:
   remkit config <subcommand> [flags] [args]
