@@ -1,140 +1,219 @@
-# remkit — 跨平台远程开发与 AI 代理工具集
+<div align="center">
 
-**remkit** 是一套用 Go 编写、轻量跨平台的远程操作工具集，让你（或 AI 编程助手）在本地电脑上，**像操作本机一样直接操作远端 Windows / Linux / macOS 机器**：浏览目录、读写和精确编辑代码、正则搜索、执行 Bash / 编译 / 测试、管理后台服务、流式传输文件、以及跨平台截取远端屏幕与窗口。
+# remkit
 
-## 为什么用 remkit？
+**Lightweight Cross-Platform Remote Development & AI Agent Toolkit in Go**
 
-- **抹平 Windows 与 Linux 平台差异**：Linux / macOS 原生使用 `/bin/bash`；Windows 自动集成预编译的 [`baocode-dev/bash-exe`](https://github.com/baocode-dev/bash-exe)（内置 Bash 5.3 与 `rg`/`fd`/`jq`/`sd`/`sed`/`awk`/`tar`/`diff`/`rsync` 等 80+ 常用工具，强制 UTF-8 避免中文 GBK 乱码），`pwsh`/`powershell`/`cmd` 同样默认启用 UTF-8 并正确处理带空格引号路径；同一套命令两端一致执行。
-- **一台远端机只跑一个 Agent，管多个项目**：远端 `remkit-agent` 内置轻量 Web 控制台，可随时添加/编辑/删除项目，自动持久化到 `agent.json`；引入 `session_id` 强隔离上下文，不同任务互不干扰。
-- **高可靠文件读写与代码编辑**：原子写盘、自动保留 CRLF/LF、UTF-8 BOM 与 POSIX 权限位（`0755`/`0600`）；批量 `edit` 基于编辑前快照定位，防串改、防重叠，支持 `--dry-run`、乐观锁（`expected_sha256`）与 Unified Diff 输出。
-- **多种本地接入形态**：单个 `remkit` 二进制同时涵盖一次性 CLI、交互式远程 Shell、本地 HTTP 网关与标准 MCP Server（`remkit mcp`），并配套 Agent Skill，人类、脚本与 AI 编程助手均可开箱即用。
-- **单文件静态分发**：纯 Go 实现，`CGO_ENABLED=0` 一键交叉编译多平台二进制，无运行环境依赖。
-- **跨平台远端截图与窗口过滤**：原生支持 Windows（Win32 `PrintWindow` / `BitBlt` + Per-Monitor DPI 感知）、Linux（X11 / Wayland Portal）与 macOS（CoreGraphics + `screencapture`），可枚举显示器/窗口、按 PID/进程名/标题过滤截图、支持区域裁剪、缩略图缩放与 PNG/JPEG 编码，且在 `remkit mcp` 中直接返回标准 MCP `image` 内容块供 AI 视觉检查。
+Operate remote **Windows / Linux / macOS** machines from your local computer or AI coding assistant as seamlessly as working locally — files, precision edits, unified Bash, background processes, screen capture, desktop GUI automation (CUA), Chrome/Edge browser control, and MCP forwarding in a single zero-dependency static binary.
+
+<p>
+  <a href="https://github.com/xtherk/remkit/releases"><img src="https://img.shields.io/badge/version-v1.6.0-2563EB?style=flat-square" alt="Version" /></a>
+  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.25%2B-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.25+" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10B981?style=flat-square" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-6366F1?style=flat-square" alt="Platforms" />
+  <img src="https://img.shields.io/badge/MCP-stdio%20%26%20Streamable%20HTTP-F59E0B?style=flat-square" alt="MCP" />
+  <img src="https://img.shields.io/badge/CGO-0%20(Static%20Binary)-475569?style=flat-square" alt="CGO_ENABLED=0" />
+</p>
+
+<p>
+  <strong>English</strong> &nbsp;·&nbsp; <a href="./README.zh-CN.md">简体中文</a>
+</p>
+
+<p>
+  <a href="#features">Features</a> &nbsp;·&nbsp;
+  <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
+  <a href="#quick-start">Quick Start</a> &nbsp;·&nbsp;
+  <a href="#usage-modes">Usage Modes</a> &nbsp;·&nbsp;
+  <a href="#browser-bridge">Browser Bridge</a> &nbsp;·&nbsp;
+  <a href="#service-config">Service &amp; Config</a> &nbsp;·&nbsp;
+  <a href="#ai-guides">AI Guides</a>
+</p>
+
+</div>
 
 ---
 
-## 整体架构
+<a id="features"></a>
+## ✨ Key Features
 
-```text
-  本地电脑（客户端）                                    远端主机（被控机器 / 服务器）
-┌──────────────────────────────────┐               ┌────────────────────────────────────┐
-│  • remkit          (CLI / Shell) │   HTTPS +     │  remkit-agent (单进程守护服务)      │
-│  • remkit serve    (本地 HTTP 网关)│  Bearer Token │  ├── 内嵌 Web 控制台 (/)            │
-│  • remkit mcp      (MCP Server)  │ ────────────▶ │  ├── 多项目注册表 (agent.json)      │
-│  • pkg/remkit      (Go SDK)      │  JSON-RPC 2.0 │  ├── Session 强隔离 (cwd/沙箱/进程) │
-│                                  │  & 流式传输    │  ├── fs / glob / grep / edit 引擎   │
-└──────────────────────────────────┘               │  └── 统一 Bash (bash.exe / bash)    │
-                                                   └────────────────────────────────────┘
+| Capability | Highlights |
+| :--- | :--- |
+| **🐚 Unified Cross-Platform Shell** | Uses native `/bin/bash` on Linux/macOS and bundles [`baocode-dev/bash-exe`](https://github.com/baocode-dev/bash-exe) on Windows (Bash 5.3 + 80+ Unix tools including `rg`, `fd`, `jq`, `sed`, `awk`, `tar`, `diff`, `rsync`, forced UTF-8). `pwsh`/`powershell`/`cmd` also default to UTF-8 with safe quoting. |
+| **📁 Multi-Project Single Agent** | One `remkit-agent` manages multiple projects persisted in `agent.json`, with per-project **Sandbox** toggle, **Enable/Disable** switch (disabled projects are completely invisible to clients), and strict `session_id` isolation (`cwd`, sandbox boundary, background process table). |
+| **✏️ High-Reliability File & Code Engine** | Atomic writes preserving CRLF/LF, UTF-8 BOM, and POSIX mode bits (`0755`/`0600`). Snapshot-based batch `edit` prevents overlapping/corrupted patches and supports `--dry-run`, optimistic locking (`expected_sha256`), Unified Diff output, and streaming binary `upload`/`download`. |
+| **🤖 Native MCP Server & Remote MCP Hub** | Built-in **26 core `remote_*` tools** + **14 `remote_browser_*` CDP tools** + dynamic **`remote_cua_*`** GUI tools + proxying of remote stdio/HTTP MCP servers. Supports both `stdio` and Streamable HTTP transports, plus direct `/mcp` access on `remkit-agent`. |
+| **🖥️ Screen Capture & Desktop CUA** | Native cross-platform screen & window capture (Win32 `PrintWindow`/`BitBlt` + Per-Monitor DPI, Linux X11/Wayland Portal, macOS CoreGraphics) returning standard MCP `image` blocks, plus optional [`open-computer-use`](https://github.com/iFurySt/open-computer-use) GUI automation. |
+| **🌐 Chrome / Edge Browser Bridge** | Pure-Go Native Messaging Host + Manifest V3 extension (`browser_extension/`) with **zero Node/Playwright dependency**. Privacy-isolated to tabs you place in the blue **RemKit** tab group, plus automatic compatibility with the BaoCode browser extension when BaoCode Desktop is not running. |
+| **🎛️ Embedded Web Console** | Built-in management UI at `/` with light/dark themes for managing projects, active sessions, process logs, permission matrix, browser bridge, and remote MCP servers. Safe loopback auto-auth on localhost + optional persistent login (`localStorage`) for remote browsers. |
+| **🚀 Unified Wizards & Service Manager** | Interactive & `--non-interactive` `init` wizards with live TCP port conflict detection, unified 4-level JSON config precedence, and built-in cross-platform `service` (`install` / `start` / `stop` / `restart` / `status` / `uninstall`) for Windows, Linux (`systemd`), and macOS (`launchd`). |
+
+---
+
+<a id="architecture"></a>
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    subgraph Local["💻 Local Machine (Developer / AI Client)"]
+        direction TB
+        CLI["remkit CLI & Interactive Shell"]
+        GW["remkit serve (Local HTTP Gateway)"]
+        MCP["remkit mcp (stdio / Streamable HTTP)"]
+        SDK["pkg/remkit (Go SDK)"]
+    end
+
+    subgraph Remote["🖥️ Remote Host (remkit-agent · Single Static Binary)"]
+        direction TB
+        WEB["Embedded Web Console (/) & Permission Matrix"]
+        CORE["Multi-Project & Session Isolation Engine"]
+        FS["FS / Batch Edit / Glob / Grep / Transfer"]
+        EXEC["Unified Bash & Background Process Manager"]
+        GUI["Screen Capture & Computer Use (CUA)"]
+        BR["Browser Bridge (Chrome/Edge MV3 + CDP)"]
+        HUB["Remote MCP Hub (/mcp)"]
+    end
+
+    Local -- "HTTPS + Bearer Token · JSON-RPC 2.0 & Streaming" --> Remote
 ```
 
 ---
 
-## 快速开始
+<a id="quick-start"></a>
+## 🚀 Quick Start
 
-### 第一步：构建分发包
+### Step 1 — Build Distribution Packages
 
-**Windows (PowerShell)：**
+> [!NOTE]
+> Pure Go (`CGO_ENABLED=0`) cross-compilation produces zero-dependency static binaries under `dist/<os>-<arch>/`, automatically bundling `docs/`, `skills/remkit/`, `browser_extension/`, plus `bash.exe` / `open-computer-use` when present in `bin/`.
+
+**Windows (PowerShell):**
 
 ```powershell
-# 构建当前平台（若存在 bin\bash.exe 会自动打包进 dist\windows-amd64\）
+# Build for current platform (auto-bundles bin\bash.exe & open-computer-use if present)
 .\scripts\build.ps1
 
-# 一次性交叉编译 Windows / Linux / macOS 全部平台
-.\scripts\build.ps1 -AllPlatforms
+# Cross-compile all platforms (Windows / Linux / macOS · amd64 & arm64)
+.\scripts\build-all.ps1
 ```
 
-**Linux / macOS：**
+**Linux / macOS:**
 
 ```bash
-make build      # 当前平台
-make build-all  # 全平台交叉编译
+make build      # Current platform
+make build-all  # All platforms (or ./scripts/build.sh --all)
 ```
-
-构建完成后，每个平台产物位于 `dist/<os>-<arch>/`，包含 `remkit`、`remkit-agent`（Windows 额外自带 `bash.exe`）以及面向 AI 的 `docs/` 与 `skills/remkit/`。
 
 ---
 
-### 第二步：在远端主机启动 `remkit-agent`
+### Step 2 — Initialize & Start `remkit-agent` on the Remote Host
 
-将对应平台的 `remkit-agent`（Windows 将 `remkit-agent.exe` 与 `bash.exe` 放在同一目录）复制到远端主机：
+Copy the target platform folder from `dist/<os>-<arch>/` to your remote machine, then run the unified setup wizard:
 
 ```bash
-# 1. 生成配置文件 agent.json（自动生成并持久化随机 Bearer Token）
-./remkit-agent --init \
-  --name dev-server \
-  --listen 0.0.0.0:9876 \
-  --project /path/to/your-project \
-  --tls-self-signed
-
-# 2. 启动 Agent（自动读取同目录或 ~/.remkit/agent.json）
-./remkit-agent
+# Interactive wizard (checks port occupancy, generates token, optionally installs background service)
+./remkit-agent init --portable
 ```
 
-也可以不先 `--init`，直接命令行启动（未指定 `--token` 时会自动生成并持久化保存，重启后客户端无需重配）：
+<details>
+<summary><strong>⚡ One-shot non-interactive setup &amp; background service install (ideal for scripts &amp; AI)</strong></summary>
+
+```bash
+./remkit-agent init \
+  --non-interactive \
+  --portable \
+  --name "dev-server" \
+  --listen "0.0.0.0:9876" \
+  --project "/path/to/your-project" \
+  --tls-self-signed=true \
+  --web=true \
+  --screen=true \
+  --cua=true \
+  --install-service
+```
+
+Or run directly in the foreground without running `init` first (a random Bearer Token is auto-generated and persisted on first launch):
 
 ```bash
 ./remkit-agent --listen 0.0.0.0:9876 --project /path/to/your-project --tls-self-signed
 ```
 
-> - **监听地址（`--listen`）**：默认仅监听 `127.0.0.1:9876`（本机回环）；需要跨机器/局域网连接时请显式指定 `--listen 0.0.0.0:9876`。
-> - **项目目录（`--project`）**：默认为启动时的当前目录 `cwd`。默认模式下相对路径落在项目目录内，绝对路径允许访问外部文件；如需严格限制仅可访问项目目录内部，可添加 `--sandbox`。
-> - **Web 控制台**：启动后用浏览器访问 `http(s)://<远端IP>:9876/`，输入启动日志打印的 Token 登录，即可可视化管理项目列表、查看活跃 Session 和后台进程日志（支持明/暗双主题；如需关闭 Web 页面，可加 `--web=false`）。
+</details>
+
+> [!TIP]
+> **Web Console**: Open `http(s)://<remote-ip>:9876/` in your browser. Localhost visits (`127.0.0.1` / `localhost`) authenticate automatically; remote visits log in with the Bearer Token printed in startup logs (with an optional *"Remember this device"* toggle). Pass `--web=false` to disable the Web UI.
 
 ---
 
-### 第三步：在本地电脑连接并使用
+### Step 3 — Connect from Your Local Machine
 
-#### 1. 保存远端主机配置（支持管理多台主机）
+```bash
+# Interactive local config wizard
+remkit init
+```
+
+Or save a remote target directly via CLI (supports managing multiple remote hosts):
 
 ```bash
 remkit config set dev-server \
-  --host https://<远端IP>:9876 \
-  --token <启动日志中的token> \
-  --tls-fingerprint <自签名TLS的sha256指纹> \
-  --description "远端开发机" \
+  --host https://<remote-ip>:9876 \
+  --token <agent-token> \
+  --tls-fingerprint <sha256-fingerprint> \
+  --description "Remote Dev Workstation" \
   --default
 
-# 检测连通性与远端环境（OS、项目列表、工具链含 Windows 多版本 VS/MSBuild/MSVC 能力、Bash 状态）
+# Verify connectivity, OS, toolchains (including VS/MSBuild/MSVC on Windows), projects, and capabilities
 remkit ping
 remkit info
 ```
 
-> 后续可通过 `-t <目标名>` 或环境变量 `REMKIT_TARGET=<目标名>` 在多台已配置的远端主机间随时切换。
+> Switch between multiple configured hosts anytime with `-t <target>` or `REMKIT_TARGET=<target>`.
 
-#### 2. 形态 A：一次性命令行工具（CLI）
+---
+
+<a id="usage-modes"></a>
+## 🧩 Usage Modes
+
+A single `remkit` binary supports **4 local integration modes**:
+
+### 1. One-Shot CLI
 
 ```bash
-# 管理远端项目（变更同步持久化到远端 agent.json）
+# Manage remote projects (persisted to remote agent.json)
 remkit project list
-remkit project add backend --path /home/dev/backend --description "Go 后端" --sandbox
+remkit project add backend --path /home/dev/backend --description "Go API" --sandbox
 remkit -p backend ls
 
-# 创建强隔离 Session 操作指定项目（独立 cwd、沙箱边界与后台进程表）
-remkit session create backend --label "fix-bug"   # 返回 sess-1
+# Operate inside an isolated session (independent cwd, sandbox, and process table)
+remkit session create backend --label "fix-bug"   # -> sess-1
 remkit -s sess-1 read main.go --start 1 --end 80
 remkit -s sess-1 edit main.go --old "foo" --new "bar" --dry-run
 remkit -s sess-1 edit main.go --old "foo" --new "bar"
 remkit -s sess-1 bash 'go test ./...'
-remkit -s sess-1 proc start 'go run .'            # 后台启动服务，返回 proc-1
-remkit -s sess-1 proc status proc-1 --tail 50     # 查看滚动日志
-remkit session close sess-1                       # 关闭 Session 并自动清理其后台进程
+remkit -s sess-1 proc start 'go run .'            # -> proc-1
+remkit -s sess-1 proc status proc-1 --tail 50
+remkit session close sess-1                       # stops all processes in sess-1
 
-# 搜索、写入与二进制/大文件流式传输
+# Search, atomic write, and streaming binary transfer
 remkit glob "**/*.go"
 remkit grep "TODO" -C 2 --include "*.go"
 remkit write notes.txt --file ./local_notes.txt --create-only
 remkit upload ./artifact.zip releases/artifact.zip
 remkit download dist/app.bin ./app.bin
+```
 
-# 远端桌面与窗口截图（默认允许，可在 Agent 端用 --no-screen / --screen=false 关闭）
+<details>
+<summary><strong>🖥️ Screen Capture &amp; Desktop CUA CLI Examples</strong></summary>
+
+```bash
+# Cross-platform screen & window capture (disable on agent via --no-screen)
 remkit screen displays
 remkit screen windows --process chrome
-remkit screenshot -o ./desktop.png                        # 主屏全屏截图
+remkit screenshot -o ./desktop.png
 remkit screenshot --all-displays --max-width 1920 -o ./all.jpg
-remkit screenshot --process notepad -o ./notepad.png      # 按进程名过滤窗口截图
+remkit screenshot --process notepad -o ./notepad.png
 remkit screenshot --window 0x1A0F2 --remote-out shots/win.png
 
-# 远端桌面自动化（可选集成 iFurySt/open-computer-use；远端有 open-computer-use / ocu 二进制则自动启用，没有则报告不可用）
+# Remote Computer Use (auto-enabled when open-computer-use / ocu is on the remote host)
 remkit cua status
 remkit cua doctor
 remkit cua tools
@@ -142,32 +221,46 @@ remkit cua call list_apps
 remkit cua call get_app_state '{"app":"Notepad","include_screenshot":true}' --save-image ./notepad.png
 ```
 
-> 所有子命令均支持离线 `--help`（如 `remkit config --help`、`remkit edit --help`）以及全局 `--json` 参数，便于在 Python / Node.js / Shell 脚本与 AI 中直接使用。
+</details>
 
-#### 3. 形态 B：交互式远程 Shell
+> Every subcommand supports offline `--help` and global `--json` output for scripts and AI automation.
+
+---
+
+### 2. Interactive Remote Shell
 
 ```bash
 remkit shell --project backend
-# 自动创建隔离 Session，支持 Tab 补全（内置命令 + 本地/远端路径）、Ctrl+L 清屏、上下键历史、
-# cd 切换目录、直接执行远端命令，以及 :ls / :read / :grep / :glob / :download / :upload /
-# :screen / :screenshot / :cua / :proc / :clear 等内置命令，退出自动清理 Session
 ```
 
-#### 4. 形态 C：本地 HTTP 网关
+Automatically creates an isolated session with Tab completion (built-in commands + local/remote paths), command history, `Ctrl+L` clear, remote `cd`, and built-in commands (`:ls`, `:read`, `:grep`, `:glob`, `:upload`, `:download`, `:screen`, `:screenshot`, `:cua`, `:proc`, `:clear`). Cleans up the session automatically on exit.
+
+---
+
+### 3. Local HTTP Gateway
 
 ```bash
 remkit serve --listen 127.0.0.1:9878
-# 本机脚本/程序可直接向 http://127.0.0.1:9878/api/v1/rpc 或 /mcp 发请求，无需重复处理远端 Token 与 TLS
 ```
 
-#### 5. 形态 D：接入 AI 编程助手（MCP Server + Agent Skill）
+Exposes local `/api/v1/rpc` and `/mcp` endpoints so local scripts and services can call the remote host without managing remote Bearer Tokens or TLS pinning.
 
-在 Claude Code、T3 Code、Cursor、Antigravity、Codex 等支持 MCP 的客户端中配置 `remkit mcp`（内置 26 个 `remote_*` 工具，支持操作远端登记的任意项目、隔离 Session 以及截图与窗口检查；当远端 Agent 主机安装了 `iFurySt/open-computer-use` 时，还会自动透传其所有工具为 `remote_cua_*`）：
+---
+
+### 4. AI Coding Assistants (MCP Server + Agent Skill)
+
+Connect **Claude Code**, **Codex**, **Cursor**, **T3 Code**, **Antigravity**, or any MCP client in three ways:
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Mode A — `stdio` (Recommended, 0 ports)**
 
 ```json
 {
   "mcpServers": {
-    "dev-server": {
+    "remkit": {
       "command": "/path/to/remkit",
       "args": ["mcp", "--target", "dev-server"]
     }
@@ -175,59 +268,153 @@ remkit serve --listen 127.0.0.1:9878
 }
 ```
 
-也可启动 Streamable HTTP 模式供多个客户端共用：
+</td>
+<td width="50%" valign="top">
+
+**Mode B — Local Streamable HTTP Daemon**
 
 ```bash
-remkit mcp --target dev-server --transport http --listen 127.0.0.1:9877
+# Run directly or install via `remkit service install`
+remkit mcp --target dev-server \
+  --transport http --listen 127.0.0.1:9877
 ```
 
-**面向 AI 的文档与即插即用 Skill（已自动打包进每个 `dist/` 目录）：**
-- **CLI 面向 AI 指南**：[docs/AI-CLI-GUIDE.md](docs/AI-CLI-GUIDE.md)
-- **MCP 面向 AI 指南**：[docs/AI-MCP-GUIDE.md](docs/AI-MCP-GUIDE.md)
-- **Computer Use 面向 AI 指南**：[docs/AI-CUA-GUIDE.md](docs/AI-CUA-GUIDE.md)
-- **Agent Skill**：[skills/remkit/](skills/remkit/) — 将整个 `skills/remkit` 目录拷贝到客户端 Skills 目录（如 `~/.claude/skills/remkit`、`~/.agents/skills/remkit` 或项目内 `.claude/skills/remkit`），AI 即可自动按最佳实践调用 `remkit mcp`、`remkit` CLI 及远端 Computer Use（当远端安装 `open-computer-use` 时）。
+**Mode C — Direct to Remote `remkit-agent /mcp`**
+
+Point your MCP client straight to `http://<remote-ip>:9876/mcp` with `Authorization: Bearer <token>`.
+
+</td>
+</tr>
+</table>
+
+#### Exposed MCP Tool Matrix
+
+| Category | Count | Tool Names |
+| :--- | :---: | :--- |
+| **System, Projects & Sessions** | 5 | `remote_sysinfo`, `remote_projects`, `remote_session_create`, `remote_session_list`, `remote_session_close` |
+| **Filesystem & Code Editing** | 10 | `remote_ls`, `remote_read`, `remote_write`, `remote_edit`, `remote_glob`, `remote_grep`, `remote_stat`, `remote_mkdir`, `remote_rm`, `remote_mv` |
+| **Shell & Background Processes** | 6 | `remote_bash`, `remote_exec`, `remote_proc_start`, `remote_proc_list`, `remote_proc_status`, `remote_proc_kill` |
+| **Streaming File Transfer** | 2 | `remote_upload`, `remote_download` |
+| **Screen & Window Capture** | 3 | `remote_screen_displays`, `remote_screen_windows`, `remote_screenshot` |
+| **Browser Bridge (CDP)** | 14 | `remote_browser_tabs`, `open`, `close`, `navigate`, `snapshot`, `screenshot`, `click`, `type`, `press`, `scroll`, `evaluate`, `console`, `network`, `cdp` |
+| **Desktop CUA & Remote MCP Hub** | Dynamic | `remote_cua_*` (when `open-computer-use` is present) + proxied remote MCP server tools |
+
+> All tool groups and individual tools can be toggled in real time from the **Web Console → Permission Matrix**.
 
 ---
 
-## 配置优先级与文件位置
+<a id="browser-bridge"></a>
+## 🌐 Browser Bridge (Chrome / Edge)
 
-| 端 | 默认配置文件 | 优先级（从高到低） |
+Control real logged-in Chrome / Edge / Brave tabs on the remote host via CDP — **no Playwright, Puppeteer, or Node.js required**.
+
+1. **Register the Native Messaging Host** on the `remkit-agent` machine (user-level, no admin/root needed):
+   ```bash
+   remkit-agent browser install-host
+   ```
+   *(Or click the one-click install button in the Web Console Overview page.)*
+2. **Load [`browser_extension/`](./browser_extension/README.md)** as an unpacked extension in `chrome://extensions` or `edge://extensions` (Extension ID: `kniefdookoljpiiaocgepnpmfighdlmm`).
+3. Click the **RemKit** toolbar icon on any tab you want to share — it joins the blue **RemKit** tab group.
+
+> [!IMPORTANT]
+> **Privacy Boundary & BaoCode Compatibility**
+> - `remkit-agent` can **only** see and control tabs inside the blue **RemKit** tab group. All other personal tabs remain completely private.
+> - If you already have the BaoCode browser extension installed, `remkit-agent` automatically bridges it whenever BaoCode Desktop is **not** running (it probes safely and never hijacks an active BaoCode Desktop instance).
+
+---
+
+<a id="service-config"></a>
+## ⚙️ Service Management & Config
+
+### Cross-Platform Background Service
+
+Both `remkit-agent` and `remkit` (HTTP MCP mode) include native service management on Windows, Linux, and macOS:
+
+```bash
+# Agent host (recommended)
+remkit-agent service install
+remkit-agent service status --json
+remkit-agent service restart      # reloads edited agent.json without reinstalling
+remkit-agent service stop
+remkit-agent service uninstall    # clean removal; preserves agent.json
+
+# Local HTTP MCP daemon (optional; never needed for stdio mode)
+remkit service install --listen 127.0.0.1:9877 --target dev-server
+remkit service status --json
+remkit service restart
+```
+
+| Platform | Default (User Mode — No Admin Required) | `--system` Mode |
 | :--- | :--- | :--- |
-| **远端 `remkit-agent`** | `--config` → `REMKIT_AGENT_CONFIG` → 程序同目录 `agent.json` → `~/.remkit/agent.json` | 显式命令行参数 > 环境变量 > `agent.json` > 默认值 |
-| **本地 `remkit`** | `--config` → `REMKIT_CONFIG` → `~/.remkit/config.json` | 显式命令行参数 > 环境变量 > `config.json` |
+| **Windows** | `HKCU\...\Run` + silent `wscript.exe` launcher *(runs in interactive desktop session so Screen Capture & CUA work)* | Scheduled Task (`ONSTART` / `SYSTEM`) |
+| **Linux** | `systemd --user` (`~/.config/systemd/user/<name>.service`) | `/etc/systemd/system/<name>.service` |
+| **macOS** | `launchd` LaunchAgent (`~/Library/LaunchAgents/com.remkit.<name>.plist`) | `/Library/LaunchDaemons/com.remkit.<name>.plist` |
+
+### Unified 4-Level Config Precedence
+
+Both `remkit-agent` (`agent.json`) and `remkit` (`config.json`) share the exact same lookup order (highest to lowest):
+
+| Priority | `remkit-agent` | `remkit` |
+| :---: | :--- | :--- |
+| **1** | `--config <path>` | `--config <path>` |
+| **2** | `REMKIT_AGENT_CONFIG` env var | `REMKIT_CONFIG` env var |
+| **3** | `<exe_dir>/agent.json` *(portable)* | `<exe_dir>/config.json` *(portable)* |
+| **4** | `~/.remkit/agent.json` | `~/.remkit/config.json` |
 
 ---
 
-## 目录结构
+<a id="ai-guides"></a>
+## 📚 AI Guides & Skills
+
+Every release package in `dist/<os>-<arch>/` ships ready-to-use guides and a plug-and-play Agent Skill:
+
+| Document | Purpose |
+| :--- | :--- |
+| [`docs/AI-SETUP-GUIDE.md`](./docs/AI-SETUP-GUIDE.md) | End-to-end deterministic installation, service lifecycle & browser bridge guide for AI agents |
+| [`docs/AI-CLI-GUIDE.md`](./docs/AI-CLI-GUIDE.md) | `remkit` CLI command reference & best practices for AI agents |
+| [`docs/AI-MCP-GUIDE.md`](./docs/AI-MCP-GUIDE.md) | `remkit mcp` tool catalog & workflow recommendations |
+| [`docs/AI-CUA-GUIDE.md`](./docs/AI-CUA-GUIDE.md) | Remote desktop Computer Use (`remote_cua_*`) guide |
+| [`skills/remkit/`](./skills/remkit/SKILL.md) | Drop-in Agent Skill — copy to `~/.claude/skills/remkit`, `~/.agents/skills/remkit`, or `.claude/skills/remkit` |
+
+---
+
+## 📂 Project Structure
+
+<details>
+<summary><strong>Click to expand repository layout</strong></summary>
 
 ```text
 remkit/
-├── bin/
-│   ├── bash.exe         # Windows 预编译 baocode-dev/bash-exe（自动检测并打包）
-│   └── open-computer-use-cli-<ver>-<os>-<arch>.zip|.tar.gz  # 可选：iFurySt/open-computer-use 发布包或二进制（存在则自动解包打入对应 dist/）
-├── docs/
-│   ├── AI-CLI-GUIDE.md  # remkit CLI 面向 AI 使用说明（自动打入分发包）
-│   ├── AI-MCP-GUIDE.md  # remkit mcp 面向 AI 使用说明（自动打入分发包）
-│   └── AI-CUA-GUIDE.md  # 远端 Computer Use 面向 AI 使用说明（自动打入分发包）
-├── skills/
-│   └── remkit/          # 标准 Agent Skill（自动打入分发包）
-│       ├── SKILL.md
-│       └── references/
+├── browser_extension/        # Chrome / Edge / Brave Manifest V3 extension (RemKit Browser Bridge)
 ├── cmd/
-│   ├── remkit/          # 本地统一入口（CLI + shell + serve + mcp）
-│   └── remkit-agent/    # 远端 Agent 守护进程与 Web 控制台入口
-├── pkg/
-│   └── remkit/          # 可复用 Go 客户端 SDK
+│   ├── remkit/               # Local entry point (CLI, init, shell, serve, mcp, service, screen, cua)
+│   └── remkit-agent/         # Remote agent daemon (init, service, browser host, Web UI, RPC/MCP)
+├── docs/                     # AI-facing guides (Setup, CLI, MCP, CUA)
+├── skills/remkit/            # Standard Agent Skill (SKILL.md + references)
+├── pkg/remkit/               # Reusable Go client SDK
 ├── internal/
-│   ├── agent/           # 远端核心引擎（fs / diff / exec / proc / projects / sessions / webui）
-│   ├── client/          # HTTP / JSON-RPC / Transfer 客户端
-│   ├── config/          # 本地多目标配置存储
-│   ├── glob/            # 支持 ** 的跨平台 Glob 匹配器
-│   ├── local/           # 交互式远程 Shell 与本地 HTTP 网关
-│   ├── mcp/             # MCP Server（stdio + Streamable HTTP）
-│   ├── protocol/        # 共享协议与数据结构
-│   └── security/        # Bearer Token & 自签名 ECDSA TLS / 指纹校验
-├── scripts/
-│   └── build.ps1        # Windows PowerShell 交叉编译与自动打包脚本
-└── Makefile
+│   ├── agent/                # Remote core engine (fs, diff, exec, proc, projects, sessions, screen, cua, browser, mcp_proxy, webui)
+│   ├── client/               # HTTPS / JSON-RPC 2.0 / streaming transfer client
+│   ├── config/               # Unified JSON config loader & persistence
+│   ├── glob/                 # Cross-platform glob matcher with ** support
+│   ├── local/                # Interactive remote shell & local HTTP gateway
+│   ├── mcp/                  # MCP Server (stdio + Streamable HTTP)
+│   ├── protocol/             # Shared RPC types & tool permission groups
+│   ├── security/             # Bearer Token & self-signed ECDSA TLS / fingerprint pinning
+│   └── svc/                  # Cross-platform service manager & live port checker
+├── scripts/                  # Cross-platform build & Windows service helper scripts
+├── Makefile
+└── LICENSE
 ```
+
+</details>
+
+---
+
+## 📄 License
+
+Released under the [MIT License](./LICENSE).
+
+<div align="center">
+  <sub><a href="./README.zh-CN.md">切换到简体中文文档 →</a></sub>
+</div>
