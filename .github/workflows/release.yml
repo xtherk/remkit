@@ -1,0 +1,121 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.6.1). Required for manual dispatch; creates the tag on the selected ref if it does not exist."
+        required: true
+        type: string
+      prerelease:
+        description: "Mark as pre-release"
+        required: false
+        default: false
+        type: boolean
+      bundle_third_party:
+        description: "Bundle latest baocode-dev/bash-exe & iFurySt/open-computer-use into platform packages"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Vet & Test
+        run: |
+          go vet ./...
+          go test ./...
+        shell: bash
+
+      - name: Check browser extension JS syntax
+        if: runner.os == 'Linux'
+        run: node --check browser_extension/background.js
+
+  release:
+    name: Build & Publish GitHub Release
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+            if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+              echo "ERROR: invalid tag '$TAG' (expected semver like v1.6.1 or v1.7.0-rc.1)" >&2
+              exit 1
+            fi
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+
+          PRERELEASE="${{ inputs.prerelease || false }}"
+          if [[ "$TAG" == *-* ]]; then
+            PRERELEASE="true"
+          fi
+
+          MAKE_LATEST="true"
+          if [ "$PRERELEASE" = "true" ]; then
+            MAKE_LATEST="false"
+          fi
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
+          echo "make_latest=${MAKE_LATEST}" >> "$GITHUB_OUTPUT"
+          echo "Releasing tag=${TAG} (prerelease=${PRERELEASE}, make_latest=${MAKE_LATEST})"
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Fetch optional bundled runtime binaries
+        if: github.event_name != 'workflow_dispatch' || inputs.bundle_third_party
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/fetch-bundled-bins.sh
+
+      - name: Cross-compile all platforms
+        run: bash scripts/build.sh --all
+
+      - name: Package release archives & SHA256SUMS
+        run: bash scripts/package-release.sh "${{ steps.meta.outputs.tag }}"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: remkit ${{ steps.meta.outputs.tag }}
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          make_latest: ${{ steps.meta.outputs.make_latest }}
+          files: |
+            release/*.zip
+            release/*.tar.gz
+            release/SHA256SUMS.txt

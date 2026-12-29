@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            go test -race ./...
+          else
+            go test ./...
+          fi
+        shell: bash
+
+      - name: Check browser extension JS syntax
+        if: runner.os == 'Linux'
+        run: node --check browser_extension/background.js
+
+  build:
+    name: Build All Platforms
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Fetch optional bundled runtime binaries
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/fetch-bundled-bins.sh
+
+      - name: Cross-compile all platforms
+        run: bash scripts/build.sh --all
+
+      - name: Package artifacts & checksums
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          bash scripts/package-release.sh "dev-${SHORT_SHA}"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: remkit-dist-${{ github.sha }}
+          path: release/*
+          retention-days: 14
+          if-no-files-found: error
