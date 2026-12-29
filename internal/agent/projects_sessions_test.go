@@ -439,3 +439,59 @@ func TestProjectDisableVisibilityAndPersistence(t *testing.T) {
 		t.Fatalf("expected reloaded agent admin list to preserve 2 projects, got %+v", admin2)
 	}
 }
+
+func TestWebUILoopbackAutoTokenSafety(t *testing.T) {
+	token := "super-secret-local-token-xyz"
+	ag, err := agent.New(agent.Config{
+		Name:    "local-ui-box",
+		Project: t.TempDir(),
+		Token:   token,
+		WebUI:   true,
+	})
+	if err != nil {
+		t.Fatalf("agent.New: %v", err)
+	}
+	defer ag.ShutdownAll()
+
+	h := ag.Handler()
+
+	// 1. Loopback RemoteAddr + loopback Host -> injects __REMKIT_LOCAL_TOKEN__ so local user never has to paste token.
+	reqLocal := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9876/", nil)
+	reqLocal.RemoteAddr = "127.0.0.1:54321"
+	reqLocal.Host = "127.0.0.1:9876"
+	recLocal := httptest.NewRecorder()
+	h.ServeHTTP(recLocal, reqLocal)
+	if recLocal.Code != http.StatusOK || !strings.Contains(recLocal.Body.String(), "__REMKIT_LOCAL_TOKEN__") {
+		t.Fatalf("expected loopback HTML to include __REMKIT_LOCAL_TOKEN__, status=%d", recLocal.Code)
+	}
+
+	// 2. Non-loopback RemoteAddr (LAN client) -> MUST NOT inject token.
+	reqLAN := httptest.NewRequest(http.MethodGet, "http://192.168.1.20:9876/", nil)
+	reqLAN.RemoteAddr = "192.168.1.99:54321"
+	reqLAN.Host = "192.168.1.20:9876"
+	recLAN := httptest.NewRecorder()
+	h.ServeHTTP(recLAN, reqLAN)
+	if recLAN.Code != http.StatusOK || strings.Contains(recLAN.Body.String(), token) {
+		t.Fatalf("expected LAN HTML to NOT leak token")
+	}
+
+	// 3. DNS rebinding attempt (loopback RemoteAddr but external Host) -> MUST NOT inject token.
+	reqRebind := httptest.NewRequest(http.MethodGet, "http://evil.example:9876/", nil)
+	reqRebind.RemoteAddr = "127.0.0.1:54321"
+	reqRebind.Host = "evil.example:9876"
+	recRebind := httptest.NewRecorder()
+	h.ServeHTTP(recRebind, reqRebind)
+	if recRebind.Code != http.StatusOK || strings.Contains(recRebind.Body.String(), token) {
+		t.Fatalf("expected DNS rebinding Host to NOT leak token")
+	}
+
+	// 4. Admin API still enforces Bearer token even on loopback.
+	reqAPI := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9876/api/v1/admin/overview", nil)
+	reqAPI.RemoteAddr = "127.0.0.1:54321"
+	reqAPI.Host = "127.0.0.1:9876"
+	recAPI := httptest.NewRecorder()
+	h.ServeHTTP(recAPI, reqAPI)
+	if recAPI.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on unauthenticated loopback admin API, got %d", recAPI.Code)
+	}
+}

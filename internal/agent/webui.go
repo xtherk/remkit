@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,6 +15,35 @@ import (
 //go:embed web/index.html
 var webIndexHTML []byte
 
+func isLoopbackWebRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	// Reject cross-site fetches (e.g. if a browser ever attempts a cross-site subresource request).
+	if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs == "cross-site" {
+		return false
+	}
+	remoteHost, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err != nil {
+		remoteHost = strings.TrimSpace(r.RemoteAddr)
+	}
+	remoteIP := net.ParseIP(strings.Trim(remoteHost, "[]"))
+	if remoteIP == nil || !remoteIP.IsLoopback() {
+		return false
+	}
+	// Also validate Host header is loopback to prevent DNS rebinding attacks.
+	reqHost := strings.TrimSpace(r.Host)
+	if h, _, err := net.SplitHostPort(reqHost); err == nil {
+		reqHost = h
+	}
+	reqHost = strings.Trim(strings.ToLower(reqHost), "[]")
+	if reqHost == "localhost" {
+		return true
+	}
+	hostIP := net.ParseIP(reqHost)
+	return hostIP != nil && hostIP.IsLoopback()
+}
+
 func (a *Agent) registerWebRoutes(mux *http.ServeMux) {
 	if a.webUI {
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -21,7 +52,16 @@ func (a *Agent) registerWebRoutes(mux *http.ServeMux) {
 				return
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = w.Write(webIndexHTML)
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("X-Frame-Options", "DENY")
+			body := webIndexHTML
+			if isLoopbackWebRequest(r) && a.token != "" {
+				tokJSON, _ := json.Marshal(a.token)
+				inject := append([]byte("<script>window.__REMKIT_LOCAL_TOKEN__="), tokJSON...)
+				inject = append(inject, []byte(";</script></head>")...)
+				body = bytes.Replace(webIndexHTML, []byte("</head>"), inject, 1)
+			}
+			_, _ = w.Write(body)
 		})
 	}
 

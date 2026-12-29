@@ -1005,6 +1005,9 @@ tr.proj-off .proj-title-row strong { color: var(--text-muted); }
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
       </div>
+      <div class="check-row" style="margin-top:0;margin-bottom:14px;">
+        <label><input id="rememberToken" type="checkbox" checked /> 记住此设备（下次打开免输入）</label>
+      </div>
       <button type="submit" class="btn primary lg">登录</button>
     </form>
   </div>
@@ -1799,9 +1802,43 @@ window.addEventListener('hashchange', () => {
   if (TAB_TITLES[h] && h !== activeTab) switchTab(h, true);
 });
 
-function getToken() { return sessionStorage.getItem(STORAGE_KEY) || ''; }
-function setToken(t) { sessionStorage.setItem(STORAGE_KEY, t); }
-function logout() { sessionStorage.removeItem(STORAGE_KEY); showLogin(''); }
+const MANUAL_LOGOUT_KEY = 'remkit_manual_logout';
+
+function getToken() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) return saved;
+  } catch (_) {}
+  try {
+    const sess = sessionStorage.getItem(STORAGE_KEY);
+    if (sess) return sess;
+  } catch (_) {}
+  if (typeof window.__REMKIT_LOCAL_TOKEN__ === 'string' && window.__REMKIT_LOCAL_TOKEN__) {
+    try {
+      if (sessionStorage.getItem(MANUAL_LOGOUT_KEY) === '1') return '';
+    } catch (_) {}
+    return window.__REMKIT_LOCAL_TOKEN__;
+  }
+  return '';
+}
+function setToken(t, remember) {
+  try { sessionStorage.removeItem(MANUAL_LOGOUT_KEY); } catch (_) {}
+  if (remember !== false) {
+    try { localStorage.setItem(STORAGE_KEY, t); } catch (_) {}
+    try { sessionStorage.removeItem(STORAGE_KEY); } catch (_) {}
+  } else {
+    try { sessionStorage.setItem(STORAGE_KEY, t); } catch (_) {}
+    try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+  }
+}
+function logout(isAuthFailure) {
+  try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+  try { sessionStorage.removeItem(STORAGE_KEY); } catch (_) {}
+  if (!isAuthFailure) {
+    try { sessionStorage.setItem(MANUAL_LOGOUT_KEY, '1'); } catch (_) {}
+  }
+  showLogin('');
+}
 function showLogin(errMsg) {
   document.getElementById('appView').style.display = 'none';
   document.getElementById('loginView').style.display = 'flex';
@@ -1852,7 +1889,7 @@ async function api(method, path, body) {
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch (_) {}
   if (resp.status === 401) {
-    logout();
+    logout(true);
     throw new Error('Token 无效或已过期');
   }
   if (!resp.ok) {
@@ -2706,7 +2743,8 @@ function renderProcs(procs) {
 /* ── Actions ── */
 document.getElementById('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  setToken(document.getElementById('tokenInput').value.trim());
+  const remember = document.getElementById('rememberToken') ? document.getElementById('rememberToken').checked : true;
+  setToken(document.getElementById('tokenInput').value.trim(), remember);
   await refreshAll();
 });
 
