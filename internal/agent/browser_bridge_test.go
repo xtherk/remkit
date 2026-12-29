@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http/httptest"
+	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -45,9 +47,23 @@ func testReadFrame(r io.Reader) ([]byte, error) {
 	return buf, nil
 }
 
+// shortTempDir returns a temporary directory with a short path so Unix domain
+// socket paths stay well within macOS's 104-byte sun_path limit.
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		if dir, err := os.MkdirTemp("/tmp", "rk-"); err == nil {
+			t.Cleanup(func() { _ = os.RemoveAll(dir) })
+			return dir
+		}
+	}
+	return t.TempDir()
+}
+
 func TestBrowserBridgeHostAndMCPEndToEnd(t *testing.T) {
-	bridgeDir := t.TempDir()
+	bridgeDir := shortTempDir(t)
 	t.Setenv("REMKIT_BROWSER_DIR", bridgeDir)
+	t.Setenv("REMKIT_BAOCODE_BROWSER_DIR", shortTempDir(t))
 
 	token := "browser-e2e-token"
 	ag, err := agent.New(agent.Config{
@@ -325,8 +341,8 @@ func TestBrowserBridgeHostAndMCPEndToEnd(t *testing.T) {
 }
 
 func TestBrowserBridgeBaoCodeCompat(t *testing.T) {
-	remkitDir := t.TempDir()
-	baocodeDir := t.TempDir()
+	remkitDir := shortTempDir(t)
+	baocodeDir := shortTempDir(t)
 	t.Setenv("REMKIT_BROWSER_DIR", remkitDir)
 	t.Setenv("REMKIT_BAOCODE_BROWSER_DIR", baocodeDir)
 
