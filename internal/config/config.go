@@ -10,12 +10,54 @@ import (
 )
 
 // Target represents connection settings for one remote agent.
+// Host is the primary URL; Hosts optionally lists multiple candidate URLs for
+// the same remote machine across different networks (e.g. LAN + VPN) so remkit
+// automatically probes and fails over to whichever endpoint is reachable.
 type Target struct {
-	Host           string `json:"host"`
-	Token          string `json:"token"`
-	Description    string `json:"description,omitempty"`
-	Insecure       bool   `json:"insecure,omitempty"`
-	TLSFingerprint string `json:"tls_fingerprint,omitempty"`
+	Host           string   `json:"host,omitempty"`
+	Hosts          []string `json:"hosts,omitempty"`
+	Token          string   `json:"token"`
+	Description    string   `json:"description,omitempty"`
+	Insecure       bool     `json:"insecure,omitempty"`
+	TLSFingerprint string   `json:"tls_fingerprint,omitempty"`
+}
+
+// NormalizeHosts parses, normalizes, and deduplicates candidate agent URLs.
+// Entries in hosts take precedence in order, followed by host if not already included.
+// Any entry may contain comma-separated URLs.
+func NormalizeHosts(host string, hosts []string) []string {
+	var raw []string
+	for _, h := range hosts {
+		for _, part := range strings.Split(h, ",") {
+			if s := strings.TrimSpace(part); s != "" {
+				raw = append(raw, s)
+			}
+		}
+	}
+	for _, part := range strings.Split(host, ",") {
+		if s := strings.TrimSpace(part); s != "" {
+			raw = append(raw, s)
+		}
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, s := range raw {
+		if !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") {
+			s = "http://" + s
+		}
+		s = strings.TrimRight(s, "/")
+		if _, ok := seen[s]; ok {
+			continue
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	return out
+}
+
+// EffectiveHosts returns all normalized, deduplicated candidate URLs for this target.
+func (t Target) EffectiveHosts() []string {
+	return NormalizeHosts(t.Host, t.Hosts)
 }
 
 // MCPConfig persists local `remkit mcp` defaults so transport, listen IP/port, and target
@@ -118,6 +160,49 @@ func Save(path string, s *Store) error {
 	return os.WriteFile(resolved, append(data, '\n'), 0o600)
 }
 
+// ResolveTarget resolves a named (or default) target from an already-loaded Store.
+// Returns the normalized Target and the resolved target name.
+func ResolveTarget(store *Store, targetName string) (Target, string, error) {
+	if store == nil {
+		return Target{}, "", errors.New("config store is empty")
+	}
+	name := strings.TrimSpace(targetName)
+	fromExplicit := name != ""
+	if name == "" {
+		if envTarget := strings.TrimSpace(os.Getenv("REMKIT_TARGET")); envTarget != "" {
+			name = envTarget
+			fromExplicit = true
+		}
+	}
+	if name == "" {
+		name = strings.TrimSpace(store.Default)
+	}
+	if name == "" {
+		return Target{}, "", errors.New("no target specified and no default target configured")
+	}
+	saved, ok := store.Targets[name]
+	if !ok {
+		if fromExplicit {
+			return Target{}, "", fmt.Errorf("target %q not found in config", name)
+		}
+		return Target{}, "", fmt.Errorf("default target %q not found in config", name)
+	}
+	endpoints := saved.EffectiveHosts()
+	if len(endpoints) == 0 {
+		return Target{}, "", fmt.Errorf("target %q has no host configured", name)
+	}
+	saved.Host = endpoints[0]
+	if len(endpoints) > 1 {
+		saved.Hosts = endpoints
+	} else {
+		saved.Hosts = nil
+	}
+	if strings.TrimSpace(saved.Token) == "" {
+		return Target{}, "", fmt.Errorf("target %q has no token configured", name)
+	}
+	return saved, name, nil
+}
+
 // Resolve merges config file target, environment variables, and explicit overrides.
 // Precedence: explicit flags > env vars > named/default config target.
 func Resolve(configPath, targetName string, flagHost, flagToken string, flagInsecure bool, flagFingerprint string) (Target, error) {
@@ -147,6 +232,7 @@ func Resolve(configPath, targetName string, flagHost, flagToken string, flagInse
 
 	if v := strings.TrimSpace(os.Getenv("REMKIT_HOST")); v != "" {
 		t.Host = v
+		t.Hosts = nil
 	}
 	if v := strings.TrimSpace(os.Getenv("REMKIT_TOKEN")); v != "" {
 		t.Token = v
@@ -160,6 +246,7 @@ func Resolve(configPath, targetName string, flagHost, flagToken string, flagInse
 
 	if strings.TrimSpace(flagHost) != "" {
 		t.Host = strings.TrimSpace(flagHost)
+		t.Hosts = nil
 	}
 	if strings.TrimSpace(flagToken) != "" {
 		t.Token = strings.TrimSpace(flagToken)
@@ -171,13 +258,16 @@ func Resolve(configPath, targetName string, flagHost, flagToken string, flagInse
 		t.TLSFingerprint = strings.TrimSpace(flagFingerprint)
 	}
 
-	if t.Host == "" {
+	endpoints := t.EffectiveHosts()
+	if len(endpoints) == 0 {
 		return Target{}, errors.New("remote host is required (pass --host, set REMKIT_HOST, or run 'remkit config set')")
 	}
-	if !strings.HasPrefix(t.Host, "http://") && !strings.HasPrefix(t.Host, "https://") {
-		t.Host = "http://" + t.Host
+	t.Host = endpoints[0]
+	if len(endpoints) > 1 {
+		t.Hosts = endpoints
+	} else {
+		t.Hosts = nil
 	}
-	t.Host = strings.TrimRight(t.Host, "/")
 
 	if t.Token == "" {
 		return Target{}, errors.New("auth token is required (pass --token, set REMKIT_TOKEN, or run 'remkit config set')")

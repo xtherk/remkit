@@ -179,6 +179,18 @@ func run(args []string) error {
 	}
 }
 
+type stringSliceFlag []string
+
+func (s *stringSliceFlag) String() string { return strings.Join(*s, ",") }
+func (s *stringSliceFlag) Set(val string) error {
+	for _, part := range strings.Split(val, ",") {
+		if v := strings.TrimSpace(part); v != "" {
+			*s = append(*s, v)
+		}
+	}
+	return nil
+}
+
 func newClient(g globalOpts) (*client.Client, error) {
 	t, err := config.Resolve(g.configPath, g.target, g.host, g.token, g.insecure, g.tlsFingerprint)
 	if err != nil {
@@ -186,6 +198,7 @@ func newClient(g globalOpts) (*client.Client, error) {
 	}
 	return client.New(client.Options{
 		Host:           t.Host,
+		Hosts:          t.Hosts,
 		Token:          t.Token,
 		Insecure:       t.Insecure,
 		TLSFingerprint: t.TLSFingerprint,
@@ -1022,7 +1035,8 @@ func runConfig(g globalOpts, args []string) error {
 	switch args[0] {
 	case "set":
 		fs := flag.NewFlagSet("config set", flag.ContinueOnError)
-		host := fs.String("host", "", "Agent URL")
+		var hosts stringSliceFlag
+		fs.Var(&hosts, "host", "Agent URL (repeatable or comma-separated for multi-network failover, e.g. --host http://192.168.1.144:9876 --host http://10.0.10.21:9876)")
 		token := fs.String("token", "", "Auth token")
 		desc := fs.String("description", "", "Short description of this machine")
 		insecure := fs.Bool("insecure", false, "Skip TLS verify")
@@ -1031,24 +1045,29 @@ func runConfig(g globalOpts, args []string) error {
 		if err := parseInterspersed(fs, args[1:]); err != nil {
 			return err
 		}
-		if fs.NArg() < 1 || *host == "" || *token == "" {
-			return errors.New("usage: remkit config set <name> --host URL --token TOKEN [--description TEXT] [--tls-fingerprint SHA256] [--default]")
+		endpoints := config.NormalizeHosts("", hosts)
+		if fs.NArg() < 1 || len(endpoints) == 0 || *token == "" {
+			return errors.New("usage: remkit config set <name> --host URL [--host URL2 ...] --token TOKEN [--description TEXT] [--tls-fingerprint SHA256] [--default]")
 		}
 		name := fs.Arg(0)
-		store.Targets[name] = config.Target{
-			Host:           *host,
+		target := config.Target{
+			Host:           endpoints[0],
 			Token:          *token,
 			Description:    strings.TrimSpace(*desc),
 			Insecure:       *insecure,
 			TLSFingerprint: *fp,
 		}
+		if len(endpoints) > 1 {
+			target.Hosts = endpoints
+		}
+		store.Targets[name] = target
 		if *makeDefault || store.Default == "" {
 			store.Default = name
 		}
 		if err := config.Save(g.configPath, store); err != nil {
 			return err
 		}
-		fmt.Printf("saved target %q (default=%v)\n", name, store.Default == name)
+		fmt.Printf("saved target %q (hosts=%s, default=%v)\n", name, strings.Join(endpoints, ", "), store.Default == name)
 		return nil
 
 	case "list", "ls":
@@ -1070,10 +1089,14 @@ func runConfig(g globalOpts, args []string) error {
 			if name == store.Default {
 				mark = "*"
 			}
+			hostDisplay := strings.Join(t.EffectiveHosts(), ", ")
+			if hostDisplay == "" {
+				hostDisplay = t.Host
+			}
 			if t.Description != "" {
-				fmt.Printf("%s %-15s %-32s %s\n", mark, name, t.Host, t.Description)
+				fmt.Printf("%s %-15s %-32s %s\n", mark, name, hostDisplay, t.Description)
 			} else {
-				fmt.Printf("%s %-15s %s\n", mark, name, t.Host)
+				fmt.Printf("%s %-15s %s\n", mark, name, hostDisplay)
 			}
 		}
 		return nil
@@ -1401,7 +1424,18 @@ func runMCP(ctx context.Context, g globalOpts, args []string) error {
 		return err
 	}
 
+	resolvedTargetName := strings.TrimSpace(g.target)
+	if resolvedTargetName == "" {
+		resolvedTargetName = strings.TrimSpace(os.Getenv("REMKIT_TARGET"))
+	}
+	if resolvedTargetName == "" && store != nil {
+		resolvedTargetName = strings.TrimSpace(store.Default)
+	}
+
 	srv := mcp.NewServer(c, os.Stdin, os.Stdout)
+	if strings.TrimSpace(g.host) == "" && strings.TrimSpace(os.Getenv("REMKIT_HOST")) == "" {
+		srv.SetTargetManager(mcp.NewTargetManager(g.configPath, resolvedTargetName, c))
+	}
 	switch effTransport {
 	case "stdio":
 		return srv.Serve(ctx)
@@ -1409,7 +1443,7 @@ func runMCP(ctx context.Context, g globalOpts, args []string) error {
 		sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		mux := http.NewServeMux()
-		mcpH := local.MCPHTTPHandler(c)
+		mcpH := local.MCPHTTPHandlerWithServer(srv, c)
 		mux.Handle("/mcp", mcpH)
 		mux.Handle("/mcp/", mcpH)
 		httpSrv := &http.Server{

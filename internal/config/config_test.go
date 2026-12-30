@@ -69,3 +69,54 @@ func TestResolvePathPrecedenceAndPersistence(t *testing.T) {
 		t.Fatalf("expected default path %q, got %q", def, got)
 	}
 }
+
+func TestMultiHostNormalizationAndResolve(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	st := &Store{
+		Default: "work-pc",
+		Targets: map[string]Target{
+			"work-pc": {
+				Host:  "192.168.1.144:9876/",
+				Hosts: []string{"http://192.168.1.144:9876", "10.0.10.21:9876/"},
+				Token: "tok-1",
+			},
+			"pc-35": {
+				Host:  "192.168.1.35:9876",
+				Token: "tok-35",
+			},
+		},
+	}
+	if err := Save(cfgPath, st); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	got, err := Resolve(cfgPath, "", "", "", false, "")
+	if err != nil {
+		t.Fatalf("Resolve default: %v", err)
+	}
+	if got.Host != "http://192.168.1.144:9876" {
+		t.Fatalf("expected primary host http://192.168.1.144:9876, got %q", got.Host)
+	}
+	if len(got.Hosts) != 2 || got.Hosts[0] != "http://192.168.1.144:9876" || got.Hosts[1] != "http://10.0.10.21:9876" {
+		t.Fatalf("unexpected deduplicated hosts: %+v", got.Hosts)
+	}
+
+	// Explicit comma-separated --host overrides saved hosts
+	over, err := Resolve(cfgPath, "work-pc", "10.0.10.21:9876, https://example.com:9876/", "", false, "")
+	if err != nil {
+		t.Fatalf("Resolve override: %v", err)
+	}
+	if len(over.Hosts) != 2 || over.Hosts[0] != "http://10.0.10.21:9876" || over.Hosts[1] != "https://example.com:9876" {
+		t.Fatalf("unexpected override hosts: %+v", over.Hosts)
+	}
+
+	// ResolveTarget picks explicit named target without mutating default
+	loaded, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	t35, name35, err := ResolveTarget(loaded, "pc-35")
+	if err != nil || name35 != "pc-35" || t35.Host != "http://192.168.1.35:9876" || len(t35.Hosts) != 0 {
+		t.Fatalf("unexpected ResolveTarget(pc-35): target=%+v name=%q err=%v", t35, name35, err)
+	}
+}

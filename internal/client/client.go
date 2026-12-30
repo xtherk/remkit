@@ -7,50 +7,64 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	"remkit/internal/config"
 	"remkit/internal/protocol"
 	"remkit/internal/security"
 )
 
+const defaultProbeTimeout = 1500 * time.Millisecond
+
 // Options configures a Client connecting to a remote remkit-agent.
 type Options struct {
 	Host           string
+	Hosts          []string      // Optional failover endpoints for the same remote machine across networks
 	Token          string
 	Insecure       bool
 	TLSFingerprint string
 	Timeout        time.Duration
+	ProbeTimeout   time.Duration     // Timeout per /healthz probe when multiple Hosts are configured (default 1.5s)
 	Transport      http.RoundTripper // Optional custom RoundTripper (e.g. in-process handler)
 }
 
 // Client invokes remote tools on a remkit-agent instance.
 type Client struct {
-	baseURL string
-	token   string
-	http    *http.Client
-	reqSeq  atomic.Uint64
+	endpoints    []string
+	activeMu     sync.RWMutex
+	activeURL    string
+	probed       bool
+	probeTimeout time.Duration
+	token        string
+	http         *http.Client
+	probeHTTP    *http.Client
+	reqSeq       atomic.Uint64
 }
 
 // New creates a new Client.
 func New(opts Options) (*Client, error) {
-	host := strings.TrimRight(strings.TrimSpace(opts.Host), "/")
-	if host == "" {
+	endpoints := config.NormalizeHosts(opts.Host, opts.Hosts)
+	if len(endpoints) == 0 {
 		return nil, fmt.Errorf("host is required")
-	}
-	if !strings.HasPrefix(host, "http://") && !strings.HasPrefix(host, "https://") {
-		host = "http://" + host
 	}
 	timeout := opts.Timeout
 	if timeout <= 0 {
 		timeout = 5 * time.Minute
+	}
+	probeTimeout := opts.ProbeTimeout
+	if probeTimeout <= 0 {
+		probeTimeout = defaultProbeTimeout
 	}
 
 	var rt http.RoundTripper = opts.Transport
@@ -61,13 +75,172 @@ func New(opts Options) (*Client, error) {
 	}
 
 	return &Client{
-		baseURL: host,
-		token:   opts.Token,
+		endpoints:    endpoints,
+		activeURL:    endpoints[0],
+		probed:       len(endpoints) <= 1,
+		probeTimeout: probeTimeout,
+		token:        opts.Token,
 		http: &http.Client{
 			Transport: rt,
 			Timeout:   timeout,
 		},
+		probeHTTP: &http.Client{
+			Transport: rt,
+			Timeout:   probeTimeout,
+		},
 	}, nil
+}
+
+// Endpoints returns all configured candidate URLs for this client.
+func (c *Client) Endpoints() []string {
+	out := make([]string, len(c.endpoints))
+	copy(out, c.endpoints)
+	return out
+}
+
+func (c *Client) isProbed() bool {
+	c.activeMu.RLock()
+	defer c.activeMu.RUnlock()
+	return c.probed
+}
+
+func (c *Client) setActiveURL(u string) {
+	c.activeMu.Lock()
+	c.activeURL = u
+	c.probed = true
+	c.activeMu.Unlock()
+}
+
+// Probe concurrently checks /healthz on all configured endpoints and switches
+// activeURL to the first reachable one (Happy Eyeballs style).
+func (c *Client) Probe(ctx context.Context) (string, error) {
+	if len(c.endpoints) == 1 {
+		c.setActiveURL(c.endpoints[0])
+		return c.endpoints[0], nil
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, c.probeTimeout)
+	defer cancel()
+
+	type probeResult struct {
+		url string
+		err error
+	}
+	winCh := make(chan string, 1)
+	errCh := make(chan probeResult, len(c.endpoints))
+
+	var wg sync.WaitGroup
+	for _, ep := range c.endpoints {
+		wg.Add(1)
+		go func(endpoint string) {
+			defer wg.Done()
+			req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, endpoint+protocol.HealthEndpoint, nil)
+			if err != nil {
+				errCh <- probeResult{url: endpoint, err: err}
+				return
+			}
+			resp, err := c.probeHTTP.Do(req)
+			if err != nil {
+				errCh <- probeResult{url: endpoint, err: err}
+				return
+			}
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				select {
+				case winCh <- endpoint:
+					cancel()
+				default:
+				}
+				return
+			}
+			errCh <- probeResult{url: endpoint, err: fmt.Errorf("HTTP %d", resp.StatusCode)}
+		}(ep)
+	}
+
+	doneCh := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(doneCh)
+	}()
+
+	select {
+	case winner := <-winCh:
+		c.setActiveURL(winner)
+		return winner, nil
+	case <-doneCh:
+		select {
+		case winner := <-winCh:
+			c.setActiveURL(winner)
+			return winner, nil
+		default:
+		}
+		var errs []string
+		close(errCh)
+		for r := range errCh {
+			errs = append(errs, fmt.Sprintf("%s (%v)", r.url, r.err))
+		}
+		return "", fmt.Errorf("no reachable endpoint among %v: %s", c.endpoints, strings.Join(errs, "; "))
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// isSafeFailoverError reports whether err happened before the remote agent
+// received/processed the request (e.g. TCP dial failure / timeout), making
+// automatic failover retry safe even for non-idempotent RPCs.
+func isSafeFailoverError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && opErr.Op == "dial" {
+		return true
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return true
+	}
+	return false
+}
+
+// doWithFailover sends a request using the active endpoint, probing first when
+// multiple endpoints are configured and automatically failing over if the
+// current endpoint becomes unreachable.
+func (c *Client) doWithFailover(ctx context.Context, buildReq func(baseURL string) (*http.Request, error)) (*http.Response, string, error) {
+	if len(c.endpoints) > 1 && !c.isProbed() {
+		if _, err := c.Probe(ctx); err != nil {
+			// Fall through to report a concise error if all endpoints are down.
+			return nil, c.BaseURL(), err
+		}
+	}
+
+	ep := c.BaseURL()
+	req, err := buildReq(ep)
+	if err != nil {
+		return nil, ep, err
+	}
+	resp, err := c.http.Do(req)
+	if err == nil || len(c.endpoints) <= 1 || ctx.Err() != nil {
+		return resp, ep, err
+	}
+
+	// Re-probe all endpoints so subsequent calls (and safe retries) move to a live IP.
+	newEP, probeErr := c.Probe(ctx)
+	if probeErr != nil || newEP == "" {
+		return nil, ep, err
+	}
+	// Only retry automatically when TCP dial itself failed (request never reached old host)
+	// or when the request is a pure GET.
+	if isSafeFailoverError(err) || req.Method == http.MethodGet {
+		retryReq, rerr := buildReq(newEP)
+		if rerr != nil {
+			return nil, newEP, rerr
+		}
+		retryResp, retryErr := c.http.Do(retryReq)
+		return retryResp, newEP, retryErr
+	}
+	return nil, ep, err
 }
 
 // Call executes a typed JSON-RPC 2.0 call against the remote agent.
@@ -92,18 +265,19 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 		return fmt.Errorf("marshal rpc request: %w", err)
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+protocol.RPCEndpoint, bytes.NewReader(payload))
+	resp, usedURL, err := c.doWithFailover(ctx, func(baseURL string) (*http.Request, error) {
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+protocol.RPCEndpoint, bytes.NewReader(payload))
+		if err != nil {
+			return nil, err
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		if c.token != "" {
+			httpReq.Header.Set("Authorization", "Bearer "+c.token)
+		}
+		return httpReq, nil
+	})
 	if err != nil {
-		return err
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	if c.token != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+c.token)
-	}
-
-	resp, err := c.http.Do(httpReq)
-	if err != nil {
-		return fmt.Errorf("connect to %s: %w", c.baseURL, err)
+		return fmt.Errorf("connect to %s: %w", usedURL, err)
 	}
 	defer resp.Body.Close()
 
@@ -279,9 +453,11 @@ func (c *Client) Bash(ctx context.Context, command, cwd string, timeoutSec int) 
 	})
 }
 
-// BaseURL returns the configured remote agent base URL.
+// BaseURL returns the currently active remote agent base URL.
 func (c *Client) BaseURL() string {
-	return c.baseURL
+	c.activeMu.RLock()
+	defer c.activeMu.RUnlock()
+	return c.activeURL
 }
 
 func (c *Client) ProcStart(ctx context.Context, p protocol.ProcStartParams) (*protocol.ProcInfo, error) {
@@ -333,19 +509,23 @@ func (c *Client) UploadFileScoped(ctx context.Context, localPath, remotePath str
 	if scope.Project != "" {
 		q.Set("project", scope.Project)
 	}
-	u := fmt.Sprintf("%s%s?%s", c.baseURL, protocol.TransferPath, q.Encode())
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u, f)
+	resp, usedURL, err := c.doWithFailover(ctx, func(baseURL string) (*http.Request, error) {
+		if _, serr := f.Seek(0, io.SeekStart); serr != nil {
+			return nil, serr
+		}
+		u := fmt.Sprintf("%s%s?%s", baseURL, protocol.TransferPath, q.Encode())
+		req, err := http.NewRequestWithContext(ctx, http.MethodPut, u, f)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/octet-stream")
+		if c.token != "" {
+			req.Header.Set("Authorization", "Bearer "+c.token)
+		}
+		return req, nil
+	})
 	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/octet-stream")
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
-	}
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("upload to %s: %w", c.baseURL, err)
+		return nil, fmt.Errorf("upload to %s: %w", usedURL, err)
 	}
 	defer resp.Body.Close()
 
@@ -379,18 +559,19 @@ func (c *Client) DownloadFileScoped(ctx context.Context, remotePath, localPath s
 	if scope.Project != "" {
 		q.Set("project", scope.Project)
 	}
-	u := fmt.Sprintf("%s%s?%s", c.baseURL, protocol.TransferPath, q.Encode())
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	resp, usedURL, err := c.doWithFailover(ctx, func(baseURL string) (*http.Request, error) {
+		u := fmt.Sprintf("%s%s?%s", baseURL, protocol.TransferPath, q.Encode())
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			return nil, err
+		}
+		if c.token != "" {
+			req.Header.Set("Authorization", "Bearer "+c.token)
+		}
+		return req, nil
+	})
 	if err != nil {
-		return nil, err
-	}
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
-	}
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("download from %s: %w", c.baseURL, err)
+		return nil, fmt.Errorf("download from %s: %w", usedURL, err)
 	}
 	defer resp.Body.Close()
 
@@ -445,19 +626,20 @@ func (c *Client) ScreenCapture(ctx context.Context, p protocol.ScreenCapturePara
 	if err != nil {
 		return nil, nil, fmt.Errorf("marshal screen capture params: %w", err)
 	}
-	u := c.baseURL + protocol.ScreenCapturePath
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(payload))
+	resp, usedURL, err := c.doWithFailover(ctx, func(baseURL string) (*http.Request, error) {
+		u := baseURL + protocol.ScreenCapturePath
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(payload))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if c.token != "" {
+			req.Header.Set("Authorization", "Bearer "+c.token)
+		}
+		return req, nil
+	})
 	if err != nil {
-		return nil, nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
-	}
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, nil, fmt.Errorf("screen capture on %s: %w", c.baseURL, err)
+		return nil, nil, fmt.Errorf("screen capture on %s: %w", usedURL, err)
 	}
 	defer resp.Body.Close()
 
@@ -658,15 +840,17 @@ func (c *Client) ForwardMCPHTTP(ctx context.Context, serverName string, body []b
 	if s := strings.Trim(strings.TrimSpace(serverName), "/"); s != "" {
 		path += "/" + url.PathEscape(s)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
-	if err != nil {
-		return nil, 0, "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
-	}
-	resp, err := c.http.Do(req)
+	resp, _, err := c.doWithFailover(ctx, func(baseURL string) (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+path, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if c.token != "" {
+			req.Header.Set("Authorization", "Bearer "+c.token)
+		}
+		return req, nil
+	})
 	if err != nil {
 		return nil, 0, "", err
 	}

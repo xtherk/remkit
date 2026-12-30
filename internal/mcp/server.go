@@ -33,9 +33,10 @@ type mcpToolRoute struct {
 // Server exposes all remote agent capabilities as an MCP (Model Context Protocol)
 // JSON-RPC 2.0 server so AI coding agents can operate the remote host natively.
 type Server struct {
-	client *client.Client
-	in     io.Reader
-	out    io.Writer
+	client  *client.Client
+	targets *TargetManager
+	in      io.Reader
+	out     io.Writer
 
 	mu            sync.RWMutex
 	mcpToolRoutes map[string]mcpToolRoute
@@ -48,6 +49,13 @@ func NewServer(c *client.Client, in io.Reader, out io.Writer) *Server {
 		out:           out,
 		mcpToolRoutes: make(map[string]mcpToolRoute),
 	}
+}
+
+// SetTargetManager enables multi-target support: exposes the remote_targets tool
+// and allows every remote_* tool call to optionally pass "target": "<name>" to
+// route that single call to another configured machine in config.json.
+func (s *Server) SetTargetManager(tm *TargetManager) {
+	s.targets = tm
 }
 
 type rpcReq struct {
@@ -227,7 +235,93 @@ func (s *Server) handleRequest(ctx context.Context, req rpcReq) *rpcResp {
 	}
 }
 
+// extractTarget pulls out and removes an optional top-level "target" string field
+// from tool arguments so downstream RPC / CUA / forwarded MCP schemas never see it.
+func extractTarget(rawArgs json.RawMessage) (string, json.RawMessage) {
+	if len(rawArgs) == 0 || string(rawArgs) == "null" {
+		return "", rawArgs
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(rawArgs, &m); err != nil || len(m) == 0 {
+		return "", rawArgs
+	}
+	rawTarget, ok := m["target"]
+	if !ok {
+		return "", rawArgs
+	}
+	var targetName string
+	if err := json.Unmarshal(rawTarget, &targetName); err != nil {
+		return "", rawArgs
+	}
+	delete(m, "target")
+	cleaned, err := json.Marshal(m)
+	if err != nil {
+		return strings.TrimSpace(targetName), rawArgs
+	}
+	return strings.TrimSpace(targetName), cleaned
+}
+
 func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMessage) callToolResult {
+	okJSON := func(v any) callToolResult {
+		b, _ := json.MarshalIndent(v, "", "  ")
+		return callToolResult{
+			Content: []toolContent{{Type: "text", Text: string(b)}},
+		}
+	}
+	errRes := func(err error) callToolResult {
+		return callToolResult{
+			Content: []toolContent{{Type: "text", Text: err.Error()}},
+			IsError: true,
+		}
+	}
+
+	if name == "remote_targets" {
+		var p struct {
+			Probe bool `json:"probe,omitempty"`
+		}
+		if len(rawArgs) > 0 && string(rawArgs) != "null" {
+			if err := json.Unmarshal(rawArgs, &p); err != nil {
+				return errRes(err)
+			}
+		}
+		if s.targets != nil {
+			items, defName, err := s.targets.List(ctx, p.Probe)
+			if err != nil {
+				return errRes(err)
+			}
+			return okJSON(map[string]any{
+				"default": defName,
+				"targets": items,
+			})
+		}
+		return okJSON(map[string]any{
+			"default": "",
+			"targets": []TargetSummary{{
+				Name:       "default",
+				Hosts:      s.client.Endpoints(),
+				ActiveHost: s.client.BaseURL(),
+				Default:    true,
+			}},
+		})
+	}
+
+	targetName, cleanArgs := extractTarget(rawArgs)
+	cli := s.client
+	if targetName != "" {
+		if s.targets == nil {
+			return errRes(fmt.Errorf("target override %q is unavailable (MCP server was not started with config.json multi-target support)", targetName))
+		}
+		var err error
+		cli, err = s.targets.Resolve(targetName)
+		if err != nil {
+			return errRes(err)
+		}
+	}
+
+	return s.callToolWithClient(ctx, cli, name, cleanArgs)
+}
+
+func (s *Server) callToolWithClient(ctx context.Context, cli *client.Client, name string, rawArgs json.RawMessage) callToolResult {
 	decode := func(dst any) error {
 		if len(rawArgs) == 0 || string(rawArgs) == "null" {
 			return nil
@@ -250,14 +344,14 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 
 	switch name {
 	case "remote_sysinfo":
-		res, err := s.client.SysInfo(ctx)
+		res, err := cli.SysInfo(ctx)
 		if err != nil {
 			return errRes(err)
 		}
 		return okJSON(res)
 
 	case "remote_projects":
-		res, err := s.client.ProjectList(ctx)
+		res, err := cli.ProjectList(ctx)
 		if err != nil {
 			return errRes(err)
 		}
@@ -268,14 +362,14 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.SessionCreate(ctx, p)
+		res, err := cli.SessionCreate(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
 		return okJSON(res)
 
 	case "remote_session_list":
-		res, err := s.client.SessionList(ctx)
+		res, err := cli.SessionList(ctx)
 		if err != nil {
 			return errRes(err)
 		}
@@ -286,7 +380,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.SessionClose(ctx, p.ID)
+		res, err := cli.SessionClose(ctx, p.ID)
 		if err != nil {
 			return errRes(err)
 		}
@@ -297,7 +391,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.Ls(ctx, p)
+		res, err := cli.Ls(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -308,7 +402,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.Read(ctx, p)
+		res, err := cli.Read(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -324,7 +418,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.Write(ctx, p)
+		res, err := cli.Write(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -335,7 +429,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.Edit(ctx, p)
+		res, err := cli.Edit(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -346,7 +440,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.Glob(ctx, p)
+		res, err := cli.Glob(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -357,7 +451,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.Grep(ctx, p)
+		res, err := cli.Grep(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -368,7 +462,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.Stat(ctx, p)
+		res, err := cli.Stat(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -379,7 +473,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.Mkdir(ctx, p)
+		res, err := cli.Mkdir(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -390,7 +484,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.Rm(ctx, p)
+		res, err := cli.Rm(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -401,7 +495,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.Mv(ctx, p)
+		res, err := cli.Mv(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -413,7 +507,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			return errRes(err)
 		}
 		p.Shell = "bash"
-		res, err := s.client.Exec(ctx, p)
+		res, err := cli.Exec(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -424,7 +518,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.Exec(ctx, p)
+		res, err := cli.Exec(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -435,7 +529,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.ProcStart(ctx, p)
+		res, err := cli.ProcStart(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -446,7 +540,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.ProcList(ctx, p)
+		res, err := cli.ProcList(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -457,7 +551,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.ProcStatus(ctx, p)
+		res, err := cli.ProcStatus(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -468,7 +562,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.ProcKill(ctx, p)
+		res, err := cli.ProcKill(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -483,7 +577,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.UploadFileScoped(ctx, p.LocalPath, p.RemotePath, p.ScopeParams)
+		res, err := cli.UploadFileScoped(ctx, p.LocalPath, p.RemotePath, p.ScopeParams)
 		if err != nil {
 			return errRes(err)
 		}
@@ -498,14 +592,14 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.DownloadFileScoped(ctx, p.RemotePath, p.LocalPath, p.ScopeParams)
+		res, err := cli.DownloadFileScoped(ctx, p.RemotePath, p.LocalPath, p.ScopeParams)
 		if err != nil {
 			return errRes(err)
 		}
 		return okJSON(res)
 
 	case "remote_screen_displays":
-		res, err := s.client.ScreenDisplays(ctx)
+		res, err := cli.ScreenDisplays(ctx)
 		if err != nil {
 			return errRes(err)
 		}
@@ -516,7 +610,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.ScreenWindows(ctx, p)
+		res, err := cli.ScreenWindows(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -591,14 +685,14 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		}
 
 		if !includeImg && strings.TrimSpace(args.LocalPath) == "" && strings.TrimSpace(args.RemotePath) != "" {
-			res, err := s.client.ScreenCaptureRPC(ctx, p)
+			res, err := cli.ScreenCaptureRPC(ctx, p)
 			if err != nil {
 				return errRes(err)
 			}
 			return okJSON(&res.ScreenCaptureMeta)
 		}
 
-		data, meta, err := s.client.ScreenCapture(ctx, p)
+		data, meta, err := cli.ScreenCapture(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -636,7 +730,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		return callToolResult{Content: content}
 
 	case "remote_browser_tabs":
-		res, err := s.client.BrowserTabs(ctx)
+		res, err := cli.BrowserTabs(ctx)
 		if err != nil {
 			return errRes(err)
 		}
@@ -647,7 +741,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.BrowserOpen(ctx, p)
+		res, err := cli.BrowserOpen(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -658,7 +752,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.BrowserClose(ctx, p)
+		res, err := cli.BrowserClose(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -669,7 +763,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.BrowserNavigate(ctx, p)
+		res, err := cli.BrowserNavigate(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -680,7 +774,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.BrowserSnapshot(ctx, p)
+		res, err := cli.BrowserSnapshot(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -691,7 +785,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.BrowserScreenshot(ctx, p)
+		res, err := cli.BrowserScreenshot(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -715,7 +809,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.BrowserClick(ctx, p)
+		res, err := cli.BrowserClick(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -726,7 +820,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.BrowserType(ctx, p)
+		res, err := cli.BrowserType(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -737,7 +831,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.BrowserPress(ctx, p)
+		res, err := cli.BrowserPress(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -748,7 +842,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.BrowserScroll(ctx, p)
+		res, err := cli.BrowserScroll(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -759,7 +853,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.BrowserEvaluate(ctx, p)
+		res, err := cli.BrowserEvaluate(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -770,7 +864,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.BrowserConsole(ctx, p)
+		res, err := cli.BrowserConsole(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -781,7 +875,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.BrowserNetwork(ctx, p)
+		res, err := cli.BrowserNetwork(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -792,7 +886,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := decode(&p); err != nil {
 			return errRes(err)
 		}
-		res, err := s.client.BrowserCDP(ctx, p)
+		res, err := cli.BrowserCDP(ctx, p)
 		if err != nil {
 			return errRes(err)
 		}
@@ -801,7 +895,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 	default:
 		if strings.HasPrefix(name, remoteCUAToolPrefix) {
 			cuaTool := strings.TrimPrefix(name, remoteCUAToolPrefix)
-			res, err := s.client.CUACall(ctx, protocol.CUACallParams{
+			res, err := cli.CUACall(ctx, protocol.CUACallParams{
 				Tool:      cuaTool,
 				Arguments: rawArgs,
 			})
@@ -825,8 +919,8 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 				IsError: res.IsError,
 			}
 		}
-		if route, ok := s.lookupMCPToolRoute(ctx, name); ok {
-			res, err := s.client.MCPCall(ctx, protocol.MCPCallParams{
+		if route, ok := s.lookupMCPToolRoute(ctx, cli, name); ok {
+			res, err := cli.MCPCall(ctx, protocol.MCPCallParams{
 				Server:    route.server,
 				Tool:      route.tool,
 				Arguments: rawArgs,
@@ -855,30 +949,41 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 	}
 }
 
-func (s *Server) lookupMCPToolRoute(ctx context.Context, exposedName string) (mcpToolRoute, bool) {
-	s.mu.RLock()
-	route, ok := s.mcpToolRoutes[exposedName]
-	s.mu.RUnlock()
-	if ok {
-		return route, true
+func (s *Server) lookupMCPToolRoute(ctx context.Context, cli *client.Client, exposedName string) (mcpToolRoute, bool) {
+	if cli == s.client {
+		s.mu.RLock()
+		route, ok := s.mcpToolRoutes[exposedName]
+		s.mu.RUnlock()
+		if ok {
+			return route, true
+		}
 	}
 
-	// Refresh forwarded MCP routes once in case tools/call arrived before tools/list.
+	// Refresh forwarded MCP routes once in case tools/call arrived before tools/list
+	// or when routing to a non-default target.
 	mcpCtx, cancel := context.WithTimeout(ctx, cuaToolsListTimeout)
 	defer cancel()
-	res, err := s.client.MCPTools(mcpCtx)
+	res, err := cli.MCPTools(mcpCtx)
 	if err != nil || res == nil || len(res.Tools) == 0 {
 		return mcpToolRoute{}, false
 	}
-	s.mu.Lock()
+	if cli == s.client {
+		s.mu.Lock()
+		for _, t := range res.Tools {
+			if t.ExposedName != "" {
+				s.mcpToolRoutes[t.ExposedName] = mcpToolRoute{server: t.Server, tool: t.Name}
+			}
+		}
+		route, ok := s.mcpToolRoutes[exposedName]
+		s.mu.Unlock()
+		return route, ok
+	}
 	for _, t := range res.Tools {
-		if t.ExposedName != "" {
-			s.mcpToolRoutes[t.ExposedName] = mcpToolRoute{server: t.Server, tool: t.Name}
+		if t.ExposedName == exposedName {
+			return mcpToolRoute{server: t.Server, tool: t.Name}, true
 		}
 	}
-	route, ok = s.mcpToolRoutes[exposedName]
-	s.mu.Unlock()
-	return route, ok
+	return mcpToolRoute{}, false
 }
 
 func mcpToolPermissionID(mcpName string) string {
@@ -1044,6 +1149,40 @@ func (s *Server) listTools(ctx context.Context) []toolDef {
 			s.mcpToolRoutes = routes
 			s.mu.Unlock()
 		}
+	}
+
+	if s.targets != nil {
+		targetProp := map[string]any{
+			"type":        "string",
+			"description": "Optional named remote target from config.json (omit to use the default target; call remote_targets to list available targets).",
+		}
+		for i := range defs {
+			if defs[i].InputSchema == nil {
+				defs[i].InputSchema = map[string]any{"type": "object", "properties": map[string]any{}}
+			}
+			props, ok := defs[i].InputSchema["properties"].(map[string]any)
+			if !ok || props == nil {
+				props = map[string]any{}
+				defs[i].InputSchema["properties"] = props
+			}
+			if _, exists := props["target"]; !exists {
+				props["target"] = targetProp
+			}
+		}
+		targetsTool := toolDef{
+			Name:        "remote_targets",
+			Description: "List all named remote hosts configured in config.json (default target, failover hosts, descriptions, and optional reachability probe). Pass any target name via the optional 'target' parameter on other remote_* tools to operate that specific machine without changing the default.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"probe": map[string]any{
+						"type":        "boolean",
+						"description": "If true, concurrently ping each configured target to check reachability and active failover host.",
+					},
+				},
+			},
+		}
+		defs = append([]toolDef{targetsTool}, defs...)
 	}
 
 	return defs

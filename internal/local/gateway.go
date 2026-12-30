@@ -17,7 +17,12 @@ import (
 //   - POST /mcp (or /mcp/)      : aggregated MCP (remote agent built-in + CUA + aggregated upstream MCPs)
 //   - POST /mcp/<server_name>   : direct pass-through to the remote agent's /mcp/<server_name>
 func MCPHTTPHandler(c *client.Client) http.Handler {
-	mcpSrv := mcp.NewServer(c, nil, nil)
+	return MCPHTTPHandlerWithServer(mcp.NewServer(c, nil, nil), c)
+}
+
+// MCPHTTPHandlerWithServer is like MCPHTTPHandler but uses a pre-configured mcp.Server
+// (for example one with a TargetManager attached for multi-target routing).
+func MCPHTTPHandlerWithServer(mcpSrv *mcp.Server, c *client.Client) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sub := strings.Trim(strings.TrimPrefix(r.URL.Path, protocol.MCPProxyPath), "/")
 		if sub == "" {

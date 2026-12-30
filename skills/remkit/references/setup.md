@@ -235,10 +235,19 @@ When `remkit-agent` is reachable over LAN HTTP (or trusted CA HTTPS) and local-t
   "targets": {
     "win-dev": {
       "host": "http://192.168.1.20:9876",
+      "hosts": [
+        "http://192.168.1.20:9876",
+        "http://10.0.10.21:9876"
+      ],
       "token": "<AGENT_TOKEN>",
-      "description": "Windows dev box",
+      "description": "Windows dev box (LAN + VPN auto-failover)",
       "tls_fingerprint": "",
       "insecure": false
+    },
+    "other-pc": {
+      "host": "http://192.168.1.35:9876",
+      "token": "<OTHER_TOKEN>",
+      "description": "Secondary machine (explicit target override)"
     }
   },
   "mcp": {
@@ -253,7 +262,10 @@ When `remkit-agent` is reachable over LAN HTTP (or trusted CA HTTPS) and local-t
 }
 ```
 
-Changing `mcp.listen` or `mcp.target` in `config.json` and running `remkit service restart` updates the running HTTP MCP service immediately without reinstalling.
+Key notes:
+- **`hosts` (multi-network failover for the SAME machine)**: When a target lists multiple `hosts` (or set via repeated/comma-separated `--host` in `remkit config set`), `remkit` concurrently probes `/healthz` (1.5s timeout) to pick the first reachable IP and automatically fails over on connection errors.
+- **Multi-target MCP routing**: When `remkit mcp` runs with `config.json`, it exposes `remote_targets` (with optional `probe: true`) and adds an optional `"target"` argument to every `remote_*` tool so AI agents can target a secondary machine (e.g. `"target": "other-pc"`) for a single call without changing the default target.
+- Changing `mcp.listen` or `mcp.target` in `config.json` and running `remkit service restart` updates the running HTTP MCP service immediately without reinstalling.
 
 ---
 
