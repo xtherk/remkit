@@ -38,6 +38,7 @@ type Config struct {
 	Permissions    *protocol.ToolPermissions  // Optional initial global tool permissions (defaults to full access)
 	MCPServers     []protocol.MCPServerConfig // Optional upstream MCP servers to forward
 	MCPHub         *protocol.MCPHubSettings   // Optional settings for aggregated /mcp endpoint
+	Peers          []protocol.PeerConfig      // Optional downstream remkit-agent peers for chained relay
 }
 
 // Agent executes local filesystem, search, process, and shell operations on the host.
@@ -57,6 +58,7 @@ type Agent struct {
 	permissions       protocol.ToolPermissions
 	projects       map[string]*projectEntry
 	defaultProject string
+	peers          map[string]*peerEntry
 	sessions       map[string]*sessionEntry
 	sessionSeq     atomic.Uint64
 	shell          shellRuntime
@@ -109,6 +111,7 @@ func New(cfg Config) (*Agent, error) {
 	if err := a.initProjects(cfg); err != nil {
 		return nil, err
 	}
+	a.initPeers(cfg)
 	a.shell = detectShellRuntime(cfg.BashPath, a.Project())
 	return a, nil
 }
@@ -152,6 +155,7 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc(protocol.ScreenCapturePath, a.requireAuth(a.handleScreenCapture))
 	mux.HandleFunc(protocol.MCPProxyPath, a.requireAuth(a.handleMCPProxyHTTP))
 	mux.HandleFunc(protocol.MCPProxyPath+"/", a.requireAuth(a.handleMCPProxyHTTP))
+	mux.HandleFunc(protocol.RelayPrefix+"/", a.requireAuth(a.handleRelay))
 	a.registerWebRoutes(mux)
 	return mux
 }
@@ -246,6 +250,8 @@ func (a *Agent) dispatch(r *http.Request, method string, rawParams json.RawMessa
 
 	case "project.list":
 		return a.ProjectList(), nil
+	case "peer.list":
+		return a.PeerList(), nil
 	case "project.add":
 		var p protocol.ProjectAddParams
 		if err := decodeParams(rawParams, &p); err != nil {

@@ -312,6 +312,16 @@ func (a *Agent) PermissionsView(ctx context.Context) *PermissionsView {
 				mkTool("project.set_default", "切换默认项目", "project.set_default", "修改远端默认项目"),
 			},
 		},
+		{
+			ID:          protocol.PermGroupRelay,
+			Label:       "下级节点链式转发",
+			Description: "允许上游客户端经由本机转发控制「下级节点」中登记的其他 remkit-agent（A → B → C）",
+			Risk:        "high",
+			Enabled:     p.GroupAllowed(protocol.PermGroupRelay),
+			Tools: []PermissionToolItem{
+				mkTool("relay.forward", "转发请求到下级节点", "/api/v1/relay/<peer>/...", "允许上游通过本机中转 RPC、文件传输、截图、CUA 与浏览器控制"),
+			},
+		},
 	}
 
 	return &PermissionsView{

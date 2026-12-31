@@ -16,6 +16,7 @@ const (
 	PermGroupCUA          = "cua"
 	PermGroupBrowser      = "browser"
 	PermGroupMCPProxy     = "mcp_proxy"
+	PermGroupRelay        = "relay"
 	PermGroupSession      = "session"
 	PermGroupProjectAdmin = "project_admin"
 )
@@ -51,6 +52,9 @@ func ToolGroupForID(toolID string) string {
 	}
 	if strings.HasPrefix(id, "mcp.") {
 		return PermGroupMCPProxy
+	}
+	if strings.HasPrefix(id, "relay.") {
+		return PermGroupRelay
 	}
 	return ""
 }

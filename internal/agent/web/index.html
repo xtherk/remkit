@@ -1055,6 +1055,14 @@ tr.proj-off .proj-title-row strong { color: var(--text-muted); }
           <span id="navMCPBadge" class="nav-badge">0</span>
         </button>
 
+        <button type="button" class="nav-item" data-tab="peers" onclick="switchTab('peers')">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="6" height="6" rx="1"/><rect x="16" y="3" width="6" height="6" rx="1"/><rect x="9" y="15" width="6" height="6" rx="1"/><path d="M5 9v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><line x1="12" y1="14" x2="12" y2="15"/></svg>
+            <span>下级节点</span>
+          </span>
+          <span id="navPeerBadge" class="nav-badge">0</span>
+        </button>
+
         <button type="button" class="nav-item" data-tab="permissions" onclick="switchTab('permissions')">
           <span class="nav-item-left">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
@@ -1396,6 +1404,45 @@ tr.proj-off .proj-title-row strong { color: var(--text-muted); }
           </div>
         </div>
 
+        <!-- ══ View 3.5: Downstream Relay Peers ══ -->
+        <div id="view-peers" class="view-panel">
+          <div class="stat-strip">
+            <div class="stat-cell">
+              <div class="stat-cell-lbl">下级节点总数</div>
+              <div class="stat-cell-val" id="peerMetricTotal">0</div>
+            </div>
+            <div class="stat-cell">
+              <div class="stat-cell-lbl">已启用转发</div>
+              <div class="stat-cell-val" id="peerMetricEnabled">0</div>
+            </div>
+            <div class="stat-cell">
+              <div class="stat-cell-lbl">上游免配置调用</div>
+              <div class="stat-cell-val sm-val mono">target: &lt;本机&gt;/&lt;节点&gt;</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">下级 Agent 节点（链式转发 A → B → C）</h2>
+                <span id="peerCountBadge" class="tag">0</span>
+              </div>
+              <div class="btn-group">
+                <button type="button" class="btn primary sm" onclick="openPeerModal(null)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  新增下级节点
+                </button>
+              </div>
+            </div>
+            <div class="card-body flush">
+              <div style="padding:12px 18px;border-bottom:1px solid var(--border);font-size:12.5px;color:var(--text-2);">
+                在此登记本机可访问的其他 <span class="mono">remkit-agent</span> 后，上游 <span class="mono">remkit-mcp</span> 与 CLI <strong>无需修改本地 config.json</strong>，即可通过 <span class="mono">remote_targets</span> 自动发现并用 <span class="mono">target: "&lt;上游名&gt;/&lt;节点名&gt;"</span> 链式操控（支持文件、终端、截图、CUA 与浏览器全能力）。
+              </div>
+              <div id="peersWrap" class="table-scroll"></div>
+            </div>
+          </div>
+        </div>
+
         <!-- ══ View 4: Tool Permissions ══ -->
         <div id="view-permissions" class="view-panel">
           <div class="card">
@@ -1691,6 +1738,71 @@ tr.proj-off .proj-title-row strong { color: var(--text-muted); }
   </div>
 </div>
 
+<!-- ══ Modal: Add / Edit Peer ══ -->
+<div id="peerFormModal" class="modal-backdrop" onclick="if(event.target===this)closeModal('peerFormModal')">
+  <div class="modal-dialog">
+    <div class="modal-head">
+      <h3 id="peerModalTitle">新增下级节点</h3>
+      <button type="button" class="modal-close" onclick="closeModal('peerFormModal')">&times;</button>
+    </div>
+    <form id="peerForm">
+      <div class="modal-body">
+        <input type="hidden" id="peerEditMode" value="add" />
+        <div class="field" style="margin-bottom:14px;">
+          <label class="field-label" for="peerName">节点名称 *</label>
+          <input id="peerName" type="text" class="mono" placeholder="test-c" required />
+          <div class="field-hint">仅限字母、数字、-、_、.，上游将以 <span class="mono">&lt;本机&gt;/&lt;节点名称&gt;</span> 调用</div>
+        </div>
+        <div class="field" style="margin-bottom:14px;">
+          <label class="field-label" for="peerHosts">下级 Agent 地址 *</label>
+          <input id="peerHosts" type="text" class="mono" placeholder="http://10.0.20.30:9876（多地址可用逗号分隔自动选路）" required />
+        </div>
+        <div class="field" style="margin-bottom:14px;">
+          <label class="field-label" for="peerToken">下级 Bearer Token <span id="peerTokenReq">*</span></label>
+          <input id="peerToken" type="password" class="mono" placeholder="输入下级 remkit-agent 的 Token（编辑留空保持不变）" />
+        </div>
+        <div class="field" style="margin-bottom:14px;">
+          <label class="field-label" for="peerDesc">备注</label>
+          <input id="peerDesc" type="text" placeholder="例如：内网测试机 C" />
+        </div>
+        <div class="field" style="margin-bottom:14px;">
+          <label class="field-label" for="peerFingerprint">TLS 证书指纹（可选）</label>
+          <input id="peerFingerprint" type="text" class="mono" placeholder="自签名 HTTPS 时可填 SHA-256 指纹" />
+        </div>
+        <div class="switch-card-list">
+          <label class="switch-card">
+            <div>
+              <div class="switch-card-title">启用转发</div>
+              <div class="switch-card-sub">关闭后对上游客户端隐藏并拒绝转发请求</div>
+            </div>
+            <span class="switch">
+              <input id="peerEnabled" type="checkbox" checked />
+              <span class="switch-track"></span>
+            </span>
+          </label>
+          <label class="switch-card">
+            <div>
+              <div class="switch-card-title">跳过 TLS 证书校验（Insecure）</div>
+              <div class="switch-card-sub">下级使用未固定指纹的自签名 HTTPS 时开启</div>
+            </div>
+            <span class="switch">
+              <input id="peerInsecure" type="checkbox" />
+              <span class="switch-track"></span>
+            </span>
+          </label>
+        </div>
+        <div id="peerTestBanner" style="display:none;margin-top:12px;padding:9px 12px;border-radius:8px;font-size:12.5px;"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn sm" id="peerTestDraftBtn" onclick="testPeerDraft()">测试连接</button>
+        <div style="flex:1"></div>
+        <button type="button" class="btn sm" onclick="closeModal('peerFormModal')">取消</button>
+        <button type="submit" id="peerSubmitBtn" class="btn primary sm">保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- ══ Modal: MCP Connect Info ══ -->
 <div id="mcpConnectModal" class="modal-backdrop" onclick="if(event.target===this)closeModal('mcpConnectModal')">
   <div class="modal-dialog">
@@ -1726,6 +1838,7 @@ const TAB_TITLES = {
   overview:    '系统总览',
   projects:    '项目管理',
   mcp:         'MCP 转发',
+  peers:       '下级节点',
   permissions: '权限控制',
   sessions:    '活跃 Session',
   processes:   '后台进程',
@@ -1735,6 +1848,7 @@ let activeTab = 'overview';
 let currentState = null;
 let currentLogTarget = null;
 let currentProjects = [];
+let currentPeers = [];
 let currentSessions = [];
 let projFilterKeyword = '';
 let currentMCPServers = [];
@@ -2039,8 +2153,201 @@ function render(data) {
     if (inc) inc.checked = !!data.mcp_settings.include_agent_tools;
   }
   if (data.permissions) loadPermissionsFromServer(data.permissions);
+  renderPeers((data.peers && data.peers.peers) || []);
   renderSessions(projects, sessions);
   renderProcs(procs);
+}
+
+/* ── Downstream Relay Peers ── */
+function renderPeers(peers) {
+  currentPeers = peers || [];
+  const total = currentPeers.length;
+  const enabledCount = currentPeers.filter(p => !p.disabled).length;
+  const elTotal = document.getElementById('peerMetricTotal');
+  if (elTotal) elTotal.textContent = total;
+  const elEnabled = document.getElementById('peerMetricEnabled');
+  if (elEnabled) elEnabled.textContent = enabledCount;
+  const elBadge = document.getElementById('peerCountBadge');
+  if (elBadge) elBadge.textContent = enabledCount < total ? `${enabledCount} / ${total}` : String(total);
+  const navBadge = document.getElementById('navPeerBadge');
+  if (navBadge) navBadge.textContent = enabledCount < total ? `${enabledCount}/${total}` : String(total);
+
+  const wrap = document.getElementById('peersWrap');
+  if (!wrap) return;
+  if (!total) {
+    wrap.innerHTML = '<div class="empty-state">尚未添加下级节点。点击右上角「新增下级节点」登记内网中的其他 remkit-agent，上游客户端即可零配置链式访问。</div>';
+    return;
+  }
+
+  let rows = '';
+  for (const p of currentPeers) {
+    const hostsText = (p.hosts || []).join(', ');
+    const statusTag = p.disabled
+      ? '<span class="tag">已禁用</span>'
+      : '<span class="tag green">已启用</span>';
+    rows += `<tr style="${p.disabled ? 'opacity:0.65;' : ''}">
+      <td>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="mono" style="font-weight:600;">${esc(p.name)}</span>
+          ${statusTag}
+        </div>
+        ${p.description ? `<div style="font-size:12px;color:var(--text-2);margin-top:2px;">${esc(p.description)}</div>` : ''}
+      </td>
+      <td><span class="mono" style="font-size:12.5px;">${esc(hostsText)}</span></td>
+      <td>
+        <label class="switch" title="${p.disabled ? '点击启用转发' : '点击禁用转发'}">
+          <input type="checkbox" ${p.disabled ? '' : 'checked'} onchange="togglePeerEnabled('${esc(p.name)}', this.checked)" />
+          <span class="switch-track"></span>
+        </label>
+      </td>
+      <td style="text-align:right;white-space:nowrap;">
+        <button type="button" class="btn sm" onclick="testPeer('${esc(p.name)}')">测试</button>
+        <button type="button" class="btn sm" onclick="openPeerModal('${esc(p.name)}')">编辑</button>
+        <button type="button" class="btn sm danger" onclick="deletePeer('${esc(p.name)}')">删除</button>
+      </td>
+    </tr>`;
+  }
+  wrap.innerHTML = `<table class="data-table">
+    <thead><tr><th>节点名称</th><th>下级 Agent 地址</th><th style="width:90px;">状态</th><th style="text-align:right;width:210px;">操作</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+}
+
+function openPeerModal(peerName) {
+  const isEdit = !!peerName;
+  const peer = isEdit ? currentPeers.find(p => p.name === peerName) : null;
+  document.getElementById('peerEditMode').value = isEdit ? 'edit' : 'add';
+  document.getElementById('peerModalTitle').textContent = isEdit ? ('编辑下级节点：' + peerName) : '新增下级节点';
+  const nameInput = document.getElementById('peerName');
+  nameInput.value = peer ? peer.name : '';
+  nameInput.readOnly = isEdit;
+  document.getElementById('peerHosts').value = peer ? (peer.hosts || []).join(', ') : '';
+  document.getElementById('peerToken').value = '';
+  document.getElementById('peerToken').required = !isEdit;
+  document.getElementById('peerTokenReq').style.display = isEdit ? 'none' : 'inline';
+  document.getElementById('peerDesc').value = peer ? (peer.description || '') : '';
+  document.getElementById('peerFingerprint').value = peer ? (peer.tls_fingerprint || '') : '';
+  document.getElementById('peerEnabled').checked = peer ? !peer.disabled : true;
+  document.getElementById('peerInsecure').checked = peer ? !!peer.insecure : false;
+  const banner = document.getElementById('peerTestBanner');
+  banner.style.display = 'none';
+  banner.textContent = '';
+  openModal('peerFormModal');
+}
+
+function readPeerFormPayload() {
+  const rawHosts = document.getElementById('peerHosts').value.trim();
+  const hosts = rawHosts.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+  return {
+    name: document.getElementById('peerName').value.trim(),
+    host: hosts[0] || '',
+    hosts: hosts,
+    token: document.getElementById('peerToken').value.trim(),
+    description: document.getElementById('peerDesc').value.trim(),
+    tls_fingerprint: document.getElementById('peerFingerprint').value.trim(),
+    insecure: document.getElementById('peerInsecure').checked,
+    disabled: !document.getElementById('peerEnabled').checked,
+  };
+}
+
+document.getElementById('peerForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('peerSubmitBtn');
+  btn.disabled = true;
+  try {
+    const payload = readPeerFormPayload();
+    await api('/api/v1/admin/peers', { method: 'POST', body: JSON.stringify(payload) });
+    closeModal('peerFormModal');
+    toast('已保存下级节点 ' + payload.name);
+    await refreshAll();
+  } catch (err) {
+    toast(err.message || '保存失败', true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function togglePeerEnabled(name, enabled) {
+  const peer = currentPeers.find(p => p.name === name);
+  if (!peer) return;
+  try {
+    await api('/api/v1/admin/peers', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: peer.name,
+        hosts: peer.hosts || [],
+        description: peer.description || '',
+        tls_fingerprint: peer.tls_fingerprint || '',
+        insecure: !!peer.insecure,
+        disabled: !enabled,
+      }),
+    });
+    toast(enabled ? ('已启用下级节点 ' + name) : ('已禁用下级节点 ' + name));
+    await refreshAll();
+  } catch (err) {
+    toast(err.message || '操作失败', true);
+    await refreshAll();
+  }
+}
+
+async function testPeer(name) {
+  toast('正在探测下级节点 ' + name + ' ...');
+  try {
+    const res = await api('/api/v1/admin/peers/test', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    });
+    if (res.ok) {
+      const label = [res.agent_name, res.os && res.arch ? (res.os + '/' + res.arch) : '', res.version ? ('v' + res.version) : ''].filter(Boolean).join(' · ');
+      toast(`连通成功 (${res.latency_ms}ms · ${res.active_host}${label ? ' · ' + label : ''})`);
+    } else {
+      toast('连通失败：' + (res.error || '未知错误'), true);
+    }
+  } catch (err) {
+    toast('测试失败：' + (err.message || err), true);
+  }
+}
+
+async function testPeerDraft() {
+  const btn = document.getElementById('peerTestDraftBtn');
+  const banner = document.getElementById('peerTestBanner');
+  btn.disabled = true;
+  banner.style.display = 'block';
+  banner.style.background = 'var(--surface-2)';
+  banner.style.color = 'var(--text-2)';
+  banner.textContent = '正在探测下级 Agent 连通性...';
+  try {
+    const res = await api('/api/v1/admin/peers/test', {
+      method: 'POST',
+      body: JSON.stringify(readPeerFormPayload()),
+    });
+    if (res.ok) {
+      banner.style.background = 'rgba(16, 185, 129, 0.12)';
+      banner.style.color = 'var(--success)';
+      banner.textContent = `✓ 连通成功 (${res.latency_ms}ms) · ${res.active_host}${res.agent_name ? ' · ' + res.agent_name : ''}${res.os ? ' (' + res.os + '/' + res.arch + ')' : ''}`;
+    } else {
+      banner.style.background = 'rgba(239, 68, 68, 0.12)';
+      banner.style.color = 'var(--danger)';
+      banner.textContent = '✕ 连通失败：' + (res.error || '未知错误');
+    }
+  } catch (err) {
+    banner.style.background = 'rgba(239, 68, 68, 0.12)';
+    banner.style.color = 'var(--danger)';
+    banner.textContent = '✕ 测试失败：' + (err.message || err);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function deletePeer(name) {
+  if (!confirm(`确定移除下级节点 "${name}" 吗？`)) return;
+  try {
+    await api('/api/v1/admin/peers?name=' + encodeURIComponent(name), { method: 'DELETE' });
+    toast('已删除下级节点 ' + name);
+    await refreshAll();
+  } catch (err) {
+    toast(err.message || '删除失败', true);
+  }
 }
 
 /* ── Projects ── */

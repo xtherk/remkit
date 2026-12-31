@@ -139,6 +139,9 @@ func (c *Client) Probe(ctx context.Context) (string, error) {
 				errCh <- probeResult{url: endpoint, err: err}
 				return
 			}
+			if c.token != "" {
+				req.Header.Set("Authorization", "Bearer "+c.token)
+			}
 			resp, err := c.probeHTTP.Do(req)
 			if err != nil {
 				errCh <- probeResult{url: endpoint, err: err}
@@ -319,6 +322,12 @@ func (c *Client) SysInfo(ctx context.Context) (*protocol.SysInfoResult, error) {
 func (c *Client) ProjectList(ctx context.Context) (*protocol.ProjectListResult, error) {
 	var res protocol.ProjectListResult
 	err := c.Call(ctx, "project.list", nil, &res)
+	return &res, err
+}
+
+func (c *Client) PeerList(ctx context.Context) (*protocol.PeerListResult, error) {
+	var res protocol.PeerListResult
+	err := c.Call(ctx, "peer.list", nil, &res)
 	return &res, err
 }
 

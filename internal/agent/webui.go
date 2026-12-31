@@ -78,6 +78,8 @@ func (a *Agent) registerWebRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(protocol.AdminPrefix+"/mcp/call", a.requireAuth(a.handleAdminMCPCall))
 	mux.HandleFunc(protocol.AdminPrefix+"/mcp/import", a.requireAuth(a.handleAdminMCPImport))
 	mux.HandleFunc(protocol.AdminPrefix+"/mcp/settings", a.requireAuth(a.handleAdminMCPSettings))
+	mux.HandleFunc(protocol.AdminPrefix+"/peers", a.requireAuth(a.handleAdminPeers))
+	mux.HandleFunc(protocol.AdminPrefix+"/peers/test", a.requireAuth(a.handleAdminPeerTest))
 	mux.HandleFunc(protocol.AdminPrefix+"/browser/install-host", a.requireAuth(a.handleAdminBrowserHost))
 }
 
@@ -112,6 +114,7 @@ func (a *Agent) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"info":         a.SysInfo(),
 		"projects":     a.AdminProjectList(),
+		"peers":        a.AdminPeerList(),
 		"sessions":     a.AdminSessionList(),
 		"processes":    a.AllProcesses(),
 		"permissions":  a.PermissionsView(r.Context()),
@@ -445,6 +448,52 @@ func (a *Agent) handleAdminMCPSettings(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+func (a *Agent) handleAdminPeers(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, a.AdminPeerList())
+
+	case http.MethodPost, http.MethodPut:
+		defer r.Body.Close()
+		var p protocol.PeerConfig
+		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		info, err := a.AdminPeerUpsert(p)
+		if err != nil {
+			writeAdminErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+
+	case http.MethodDelete:
+		name := strings.TrimSpace(r.URL.Query().Get("name"))
+		if err := a.AdminPeerRemove(name); err != nil {
+			writeAdminErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"removed": name})
+
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (a *Agent) handleAdminPeerTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	defer r.Body.Close()
+	var p protocol.PeerConfig
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, a.AdminPeerTest(r.Context(), p))
 }
 
 func (a *Agent) handleAdminBrowserHost(w http.ResponseWriter, r *http.Request) {

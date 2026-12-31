@@ -32,6 +32,7 @@ type FileConfig struct {
 	Permissions    *protocol.ToolPermissions `json:"permissions,omitempty"`
 	MCPServers     []protocol.MCPServerConfig `json:"mcp_servers,omitempty"`
 	MCPHub         *protocol.MCPHubSettings  `json:"mcp_hub,omitempty"`
+	Peers          []protocol.PeerConfig      `json:"peers,omitempty"`
 	TLSSelfSigned  *bool                    `json:"tls_self_signed,omitempty"`
 	TLSHosts       []string                 `json:"tls_hosts,omitempty"`
 	TLSCert        string                   `json:"tls_cert,omitempty"`
@@ -59,6 +60,7 @@ type RuntimeSettings struct {
 	Permissions    protocol.ToolPermissions
 	MCPServers     []protocol.MCPServerConfig
 	MCPHub         protocol.MCPHubSettings
+	Peers          []protocol.PeerConfig
 	TLSSelfSigned  bool
 	TLSHosts       []string
 	TLSCert        string
@@ -230,6 +232,9 @@ func MergeRuntimeSettings(fc *FileConfig, getenv func(string) string, cli CLIOve
 	}
 	if fc.MCPHub != nil {
 		s.MCPHub = *fc.MCPHub
+	}
+	if len(fc.Peers) > 0 {
+		s.Peers = append([]protocol.PeerConfig(nil), fc.Peers...)
 	}
 	if fc.TLSSelfSigned != nil {
 		s.TLSSelfSigned = *fc.TLSSelfSigned

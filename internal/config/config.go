@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"remkit/internal/protocol"
 )
 
 // Target represents connection settings for one remote agent.
@@ -160,8 +163,51 @@ func Save(path string, s *Store) error {
 	return os.WriteFile(resolved, append(data, '\n'), 0o600)
 }
 
+// SplitChainedTarget splits a target reference such as "remote/test-c" or
+// "remote/test-c/node-d" into its base target name ("remote") and relay hops
+// (["test-c"] or ["test-c", "node-d"]).
+func SplitChainedTarget(spec string) (base string, hops []string, err error) {
+	spec = strings.TrimSpace(spec)
+	if !strings.Contains(spec, "/") {
+		return spec, nil, nil
+	}
+	parts := strings.Split(spec, "/")
+	base = strings.TrimSpace(parts[0])
+	if base == "" {
+		return "", nil, fmt.Errorf("invalid chained target %q: missing base target", spec)
+	}
+	for _, raw := range parts[1:] {
+		h := strings.TrimSpace(raw)
+		if h == "" || h == "." || h == ".." {
+			return "", nil, fmt.Errorf("invalid chained target %q: invalid hop %q", spec, raw)
+		}
+		hops = append(hops, h)
+	}
+	return base, hops, nil
+}
+
+// ApplyRelayHops appends /api/v1/relay/<hop> segments to each candidate host URL.
+func ApplyRelayHops(hosts []string, hops []string) []string {
+	if len(hops) == 0 {
+		return hosts
+	}
+	var suffix strings.Builder
+	for _, h := range hops {
+		suffix.WriteString(protocol.RelayPrefix)
+		suffix.WriteByte('/')
+		suffix.WriteString(url.PathEscape(h))
+	}
+	suf := suffix.String()
+	out := make([]string, len(hosts))
+	for i, u := range hosts {
+		out[i] = strings.TrimRight(u, "/") + suf
+	}
+	return out
+}
+
 // ResolveTarget resolves a named (or default) target from an already-loaded Store.
-// Returns the normalized Target and the resolved target name.
+// Supports chained relay target syntax "<target>/<peer>[/<peer2>...]" so clients
+// can reach downstream peers registered on an intermediate agent without local config edits.
 func ResolveTarget(store *Store, targetName string) (Target, string, error) {
 	if store == nil {
 		return Target{}, "", errors.New("config store is empty")
@@ -180,16 +226,23 @@ func ResolveTarget(store *Store, targetName string) (Target, string, error) {
 	if name == "" {
 		return Target{}, "", errors.New("no target specified and no default target configured")
 	}
-	saved, ok := store.Targets[name]
+	baseName, hops, err := SplitChainedTarget(name)
+	if err != nil {
+		return Target{}, "", err
+	}
+	saved, ok := store.Targets[baseName]
 	if !ok {
 		if fromExplicit {
-			return Target{}, "", fmt.Errorf("target %q not found in config", name)
+			return Target{}, "", fmt.Errorf("target %q not found in config", baseName)
 		}
-		return Target{}, "", fmt.Errorf("default target %q not found in config", name)
+		return Target{}, "", fmt.Errorf("default target %q not found in config", baseName)
 	}
 	endpoints := saved.EffectiveHosts()
 	if len(endpoints) == 0 {
-		return Target{}, "", fmt.Errorf("target %q has no host configured", name)
+		return Target{}, "", fmt.Errorf("target %q has no host configured", baseName)
+	}
+	if len(hops) > 0 {
+		endpoints = ApplyRelayHops(endpoints, hops)
 	}
 	saved.Host = endpoints[0]
 	if len(endpoints) > 1 {
@@ -198,7 +251,7 @@ func ResolveTarget(store *Store, targetName string) (Target, string, error) {
 		saved.Hosts = nil
 	}
 	if strings.TrimSpace(saved.Token) == "" {
-		return Target{}, "", fmt.Errorf("target %q has no token configured", name)
+		return Target{}, "", fmt.Errorf("target %q has no token configured", baseName)
 	}
 	return saved, name, nil
 }
@@ -222,10 +275,25 @@ func Resolve(configPath, targetName string, flagHost, flagToken string, flagInse
 			name = store.Default
 		}
 		if name != "" {
-			if saved, ok := store.Targets[name]; ok {
+			baseName, hops, serr := SplitChainedTarget(name)
+			if serr != nil {
+				return Target{}, serr
+			}
+			if saved, ok := store.Targets[baseName]; ok {
 				t = saved
+				if len(hops) > 0 {
+					relayed := ApplyRelayHops(t.EffectiveHosts(), hops)
+					if len(relayed) > 0 {
+						t.Host = relayed[0]
+						if len(relayed) > 1 {
+							t.Hosts = relayed
+						} else {
+							t.Hosts = nil
+						}
+					}
+				}
 			} else if fromExplicit {
-				return Target{}, fmt.Errorf("target %q not found in config", name)
+				return Target{}, fmt.Errorf("target %q not found in config", baseName)
 			}
 		}
 	}

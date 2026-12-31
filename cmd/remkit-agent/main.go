@@ -262,6 +262,7 @@ func main() {
 		Permissions:    &settings.Permissions,
 		MCPServers:     settings.MCPServers,
 		MCPHub:         &settings.MCPHub,
+		Peers:          settings.Peers,
 	})
 	if err != nil {
 		log.Fatalf("initialize agent: %v", err)

@@ -11,6 +11,7 @@ const (
 	TransferPath      = "/api/v1/transfer"
 	ScreenCapturePath = "/api/v1/screen/capture"
 	MCPProxyPath      = "/mcp"
+	RelayPrefix       = "/api/v1/relay"
 	HealthEndpoint    = "/healthz"
 	AdminPrefix       = "/api/v1/admin"
 )
@@ -53,6 +54,51 @@ const (
 	ErrCodeNotFound       = -32002
 	ErrCodeConflict       = -32003
 )
+
+// ---- peer.* / relay ----
+
+// PeerConfig configures a downstream remkit-agent reachable from this agent
+// so upstream clients can chain-control it via /api/v1/relay/<name>/...
+// without modifying the upstream client's config.json.
+type PeerConfig struct {
+	Name           string   `json:"name"`
+	Host           string   `json:"host,omitempty"`
+	Hosts          []string `json:"hosts,omitempty"`
+	Token          string   `json:"token,omitempty"`
+	Description    string   `json:"description,omitempty"`
+	Insecure       bool     `json:"insecure,omitempty"`
+	TLSFingerprint string   `json:"tls_fingerprint,omitempty"`
+	Disabled       bool     `json:"disabled,omitempty"`
+}
+
+// PeerInfo is the safe public/admin view of a configured downstream peer (never exposes Token).
+type PeerInfo struct {
+	Name           string   `json:"name"`
+	Hosts          []string `json:"hosts,omitempty"`
+	Description    string   `json:"description,omitempty"`
+	Insecure       bool     `json:"insecure,omitempty"`
+	TLSFingerprint string   `json:"tls_fingerprint,omitempty"`
+	Disabled       bool     `json:"disabled,omitempty"`
+	HasToken       bool     `json:"has_token,omitempty"`
+}
+
+// PeerListResult is returned by peer.list (enabled peers) and GET /api/v1/admin/peers (all peers).
+type PeerListResult struct {
+	Peers []PeerInfo `json:"peers"`
+}
+
+// PeerTestResult is returned by POST /api/v1/admin/peers/test.
+type PeerTestResult struct {
+	OK          bool   `json:"ok"`
+	Name        string `json:"name,omitempty"`
+	ActiveHost  string `json:"active_host,omitempty"`
+	AgentName   string `json:"agent_name,omitempty"`
+	Version     string `json:"version,omitempty"`
+	OS          string `json:"os,omitempty"`
+	Arch        string `json:"arch,omitempty"`
+	LatencyMS   int64  `json:"latency_ms"`
+	Error       string `json:"error,omitempty"`
+}
 
 // ---- project.* & session.* ----
 

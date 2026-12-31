@@ -12,11 +12,12 @@ import (
 	"remkit/internal/config"
 )
 
-// TargetSummary describes one configured remote target without leaking its auth token.
+// TargetSummary describes one configured or auto-discovered relayed remote target without leaking its auth token.
 type TargetSummary struct {
 	Name        string   `json:"name"`
-	Hosts       []string `json:"hosts"`
+	Hosts       []string `json:"hosts,omitempty"`
 	ActiveHost  string   `json:"active_host,omitempty"`
+	Via         string   `json:"via,omitempty"`
 	Description string   `json:"description,omitempty"`
 	Default     bool     `json:"default"`
 	Reachable   *bool    `json:"reachable,omitempty"`
@@ -95,7 +96,27 @@ func (m *TargetManager) Resolve(targetName string) (*client.Client, error) {
 	}
 	t, resolvedName, err := config.ResolveTarget(store, name)
 	if err != nil {
-		return nil, err
+		// Convenience shorthand: if targetName has no '/' and is not a top-level
+		// config target, check if it matches an enabled peer on the default target.
+		if !strings.Contains(name, "/") && m.defaultClient != nil {
+			pCtx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+			peersRes, perr := m.defaultClient.PeerList(pCtx)
+			cancel()
+			if perr == nil && peersRes != nil {
+				for _, peer := range peersRes.Peers {
+					if peer.Name == name && !peer.Disabled {
+						defName := m.DefaultName()
+						if defName != "" {
+							t, resolvedName, err = config.ResolveTarget(store, defName+"/"+name)
+						}
+						break
+					}
+				}
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	sig := targetSignature(t)
 
@@ -182,6 +203,73 @@ func (m *TargetManager) List(ctx context.Context, probe bool) ([]TargetSummary, 
 			}(i)
 		}
 		wg.Wait()
+	}
+
+	// Auto-discover enabled downstream peers registered on configured targets
+	// (zero-config on local client: just add peers in the intermediate agent's Web Console).
+	var peerMu sync.Mutex
+	var discovered []TargetSummary
+	var peerWG sync.WaitGroup
+	for _, base := range items {
+		if base.Reachable != nil && !*base.Reachable {
+			continue
+		}
+		peerWG.Add(1)
+		go func(baseName string) {
+			defer peerWG.Done()
+			cli, rerr := m.Resolve(baseName)
+			if rerr != nil {
+				return
+			}
+			pCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+			defer cancel()
+			res, perr := cli.PeerList(pCtx)
+			if perr != nil || res == nil || len(res.Peers) == 0 {
+				return
+			}
+			for _, peer := range res.Peers {
+				if peer.Disabled || strings.TrimSpace(peer.Name) == "" {
+					continue
+				}
+				chainedName := baseName + "/" + peer.Name
+				desc := peer.Description
+				if desc == "" {
+					desc = fmt.Sprintf("Relayed via %s", baseName)
+				}
+				entry := TargetSummary{
+					Name:        chainedName,
+					Via:         baseName,
+					Description: desc,
+					Default:     false,
+				}
+				if probe {
+					if rcli, cerr := m.Resolve(chainedName); cerr == nil {
+						prCtx, prCancel := context.WithTimeout(ctx, 2*time.Second)
+						if _, pingErr := rcli.Ping(prCtx); pingErr != nil {
+							ok := false
+							entry.Reachable = &ok
+							entry.Error = pingErr.Error()
+						} else {
+							ok := true
+							entry.Reachable = &ok
+							entry.ActiveHost = rcli.BaseURL()
+						}
+						prCancel()
+					}
+				}
+				peerMu.Lock()
+				discovered = append(discovered, entry)
+				peerMu.Unlock()
+			}
+		}(base.Name)
+	}
+	peerWG.Wait()
+
+	if len(discovered) > 0 {
+		sort.Slice(discovered, func(i, j int) bool {
+			return discovered[i].Name < discovered[j].Name
+		})
+		items = append(items, discovered...)
 	}
 
 	return items, defName, nil
