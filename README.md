@@ -7,7 +7,7 @@
 Operate remote **Windows / Linux / macOS** machines from your local computer or AI coding assistant as seamlessly as working locally — files, precision edits, unified Bash, background processes, screen capture, desktop GUI automation (CUA), Chrome/Edge browser control, and MCP forwarding in a single zero-dependency static binary.
 
 <p>
-  <a href="https://github.com/xtherk/remkit/releases"><img src="https://img.shields.io/badge/version-v1.7.0-2563EB?style=flat-square" alt="Version" /></a>
+  <a href="https://github.com/xtherk/remkit/releases"><img src="https://img.shields.io/badge/version-v1.7.1-2563EB?style=flat-square" alt="Version" /></a>
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.25%2B-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.25+" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10B981?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-6366F1?style=flat-square" alt="Platforms" />
