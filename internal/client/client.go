@@ -189,12 +189,15 @@ func (c *Client) Probe(ctx context.Context) (string, error) {
 	}
 }
 
-// isSafeFailoverError reports whether err happened before the remote agent
-// received/processed the request (e.g. TCP dial failure / timeout), making
-// automatic failover retry safe even for non-idempotent RPCs.
+// isSafeFailoverError reports whether err is a connection/transport failure
+// (TCP dial error, DNS failure, or dead keep-alive socket EOF/reset) where
+// failing over to a newly probed healthy endpoint is safe.
 func isSafeFailoverError(err error) bool {
 	if err == nil {
 		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
 	}
 	var opErr *net.OpError
 	if errors.As(err, &opErr) && opErr.Op == "dial" {
@@ -202,6 +205,10 @@ func isSafeFailoverError(err error) bool {
 	}
 	var dnsErr *net.DNSError
 	if errors.As(err, &dnsErr) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
 		return true
 	}
 	return false
@@ -233,9 +240,9 @@ func (c *Client) doWithFailover(ctx context.Context, buildReq func(baseURL strin
 	if probeErr != nil || newEP == "" {
 		return nil, ep, err
 	}
-	// Only retry automatically when TCP dial itself failed (request never reached old host)
-	// or when the request is a pure GET.
-	if isSafeFailoverError(err) || req.Method == http.MethodGet {
+	// Only retry automatically when we actually failed over to a DIFFERENT
+	// healthy endpoint on a connection/transport error, or for a pure GET.
+	if (newEP != ep && isSafeFailoverError(err)) || req.Method == http.MethodGet {
 		retryReq, rerr := buildReq(newEP)
 		if rerr != nil {
 			return nil, newEP, rerr
