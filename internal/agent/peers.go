@@ -200,9 +200,16 @@ func (a *Agent) AdminPeerUpsert(p protocol.PeerConfig) (*protocol.PeerInfo, erro
 		a.mu.Unlock()
 		return nil, invalidParamsErr(err.Error())
 	}
+	var oldTransport *http.Transport
+	if existing, ok := a.peers[norm.Name]; ok && existing != nil {
+		oldTransport = existing.transport
+	}
 	a.peers[norm.Name] = ent
 	persistErr := a.persistPeersLocked()
 	a.mu.Unlock()
+	if oldTransport != nil {
+		oldTransport.CloseIdleConnections()
+	}
 	if persistErr != nil {
 		return nil, internalErr(fmt.Sprintf("persist peers: %v", persistErr))
 	}
@@ -225,13 +232,17 @@ func (a *Agent) AdminPeerRemove(name string) error {
 		return invalidParamsErr("peer name is required")
 	}
 	a.mu.Lock()
-	if _, ok := a.peers[name]; !ok {
+	existing, ok := a.peers[name]
+	if !ok {
 		a.mu.Unlock()
 		return notFoundErr(fmt.Sprintf("peer %q not found", name))
 	}
 	delete(a.peers, name)
 	persistErr := a.persistPeersLocked()
 	a.mu.Unlock()
+	if existing != nil && existing.transport != nil {
+		existing.transport.CloseIdleConnections()
+	}
 	if persistErr != nil {
 		return internalErr(fmt.Sprintf("persist peers: %v", persistErr))
 	}
@@ -271,6 +282,9 @@ func (a *Agent) AdminPeerTest(ctx context.Context, p protocol.PeerConfig) *proto
 		if token == "" {
 			return &protocol.PeerTestResult{OK: false, Name: p.Name, Error: "bearer token is required"}
 		}
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.TLSClientConfig = security.ClientTLSConfig(p.Insecure, strings.TrimSpace(p.TLSFingerprint))
+		defer tr.CloseIdleConnections()
 		var err error
 		cli, err = client.New(client.Options{
 			Host:           endpoints[0],
@@ -280,6 +294,7 @@ func (a *Agent) AdminPeerTest(ctx context.Context, p protocol.PeerConfig) *proto
 			TLSFingerprint: strings.TrimSpace(p.TLSFingerprint),
 			Timeout:        4 * time.Second,
 			ProbeTimeout:   1500 * time.Millisecond,
+			Transport:      tr,
 		})
 		if err != nil {
 			return &protocol.PeerTestResult{OK: false, Name: p.Name, Error: err.Error()}
@@ -408,7 +423,12 @@ func (a *Agent) handleRelay(w http.ResponseWriter, r *http.Request) {
 			basePath := strings.TrimRight(targetURL.Path, "/")
 			pr.Out.URL.Path = basePath + restPath
 			pr.Out.URL.RawPath = ""
-			pr.Out.URL.RawQuery = r.URL.RawQuery
+			if q := r.URL.Query(); q.Has("token") {
+				q.Del("token")
+				pr.Out.URL.RawQuery = q.Encode()
+			} else {
+				pr.Out.URL.RawQuery = r.URL.RawQuery
+			}
 			pr.Out.Host = targetURL.Host
 			pr.Out.Header.Set("Authorization", "Bearer "+ent.cfg.Token)
 			pr.Out.Header.Set(relayHopsHeader, strconv.Itoa(hops+1))
