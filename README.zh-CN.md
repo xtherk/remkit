@@ -7,7 +7,7 @@
 在本地电脑或 AI 编程助手中，**像操作本机一样直接操作远端 Windows / Linux / macOS 机器** —— 集文件读写与精确代码编辑、统一 Bash、后台进程管理、跨平台截图、桌面 GUI 自动化（CUA）、Chrome/Edge 浏览器桥接与 MCP 转发于一身，单文件静态分发、零运行依赖。
 
 <p>
-  <a href="https://github.com/xtherk/remkit/releases"><img src="https://img.shields.io/badge/version-v1.6.0-2563EB?style=flat-square" alt="Version" /></a>
+  <a href="https://github.com/xtherk/remkit/releases"><img src="https://img.shields.io/badge/version-v1.7.0-2563EB?style=flat-square" alt="Version" /></a>
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.25%2B-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.25+" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10B981?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-6366F1?style=flat-square" alt="Platforms" />
