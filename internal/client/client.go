@@ -190,8 +190,8 @@ func (c *Client) Probe(ctx context.Context) (string, error) {
 }
 
 // isSafeFailoverError reports whether err is a connection/transport failure
-// (TCP dial error, DNS failure, or dead keep-alive socket EOF/reset) where
-// failing over to a newly probed healthy endpoint is safe.
+// (TCP dial error, DNS failure, or dead keep-alive socket EOF/reset/broken pipe)
+// where failing over to a DIFFERENT newly probed healthy endpoint is safe.
 func isSafeFailoverError(err error) bool {
 	if err == nil {
 		return false
@@ -200,7 +200,7 @@ func isSafeFailoverError(err error) bool {
 		return true
 	}
 	var opErr *net.OpError
-	if errors.As(err, &opErr) && opErr.Op == "dial" {
+	if errors.As(err, &opErr) {
 		return true
 	}
 	var dnsErr *net.DNSError
