@@ -50,48 +50,56 @@ fetch_bash_exe() {
         return 0
     fi
 
-    echo "Fetching latest baocode-dev/bash-exe release metadata..."
-    local meta
-    if ! meta="$(gh_api "https://api.github.com/repos/baocode-dev/bash-exe/releases/latest")"; then
-        warn "Failed to query baocode-dev/bash-exe latest release; Windows package will be built without bundled bash.exe"
+    echo "Fetching latest baocode-dev/bash-exe manifest from https://dl.baocode.dev/tools/bash-exe/latest.json ..."
+    local manifest
+    if ! manifest="$(curl -fsSL "https://dl.baocode.dev/tools/bash-exe/latest.json")"; then
+        warn "Failed to fetch https://dl.baocode.dev/tools/bash-exe/latest.json; Windows package will be built without bundled bash.exe"
         return 0
     fi
 
-    local direct_url
-    direct_url="$(printf '%s' "$meta" | jq -r '.assets[] | select((.name | ascii_downcase) == "bash.exe" or ((.name | ascii_downcase) | test("^bash.*\\.exe$"))) | .browser_download_url' | head -n 1)"
-    if [ -n "$direct_url" ]; then
-        echo "Downloading bash.exe from $direct_url"
-        if download_file "$direct_url" "$BIN_DIR/bash.exe"; then
-            echo "  Saved $BIN_DIR/bash.exe"
+    local url sha256 ver
+    ver="$(printf '%s' "$manifest" | jq -r '.version // empty')"
+    url="$(printf '%s' "$manifest" | jq -r '.files.x64.url // empty')"
+    sha256="$(printf '%s' "$manifest" | jq -r '.files.x64.sha256 // empty')"
+    if [ -z "$url" ]; then
+        warn "No files.x64.url found in bash-exe latest.json; skipping"
+        return 0
+    fi
+
+    local tmp_gz="$BIN_DIR/bash.exe.gz.tmp"
+    local tmp_exe="$BIN_DIR/bash.exe.tmp"
+    rm -f "$tmp_gz" "$tmp_exe"
+
+    echo "Downloading bash-exe ${ver} (x64) from $url ..."
+    if ! curl -fsSL -L -o "$tmp_gz" "$url" || [ ! -s "$tmp_gz" ]; then
+        rm -f "$tmp_gz"
+        warn "Failed to download $url; skipping bundled bash.exe"
+        return 0
+    fi
+
+    if [ -n "$sha256" ]; then
+        local got_sha
+        got_sha="$(sha256sum "$tmp_gz" | awk '{print tolower($1)}')"
+        if [ "$got_sha" != "$(printf '%s' "$sha256" | tr '[:upper:]' '[:lower:]')" ]; then
+            rm -f "$tmp_gz"
+            warn "SHA-256 mismatch for bash-exe archive (expected $sha256, got $got_sha); skipping"
             return 0
         fi
     fi
 
-    local archive_url archive_name
-    archive_name="$(printf '%s' "$meta" | jq -r '.assets[] | select((.name | ascii_downcase) | test("\\.(zip|tar\\.gz|tgz)$")) | .name' | head -n 1)"
-    archive_url="$(printf '%s' "$meta" | jq -r --arg name "$archive_name" '.assets[] | select(.name == $name) | .browser_download_url' | head -n 1)"
-    if [ -n "$archive_url" ]; then
-        local tmp_dir
-        tmp_dir="$(mktemp -d)"
-        echo "Downloading $archive_name from $archive_url"
-        if download_file "$archive_url" "$tmp_dir/$archive_name"; then
-            case "$archive_name" in
-                *.zip) unzip -q "$tmp_dir/$archive_name" -d "$tmp_dir/out" ;;
-                *)     mkdir -p "$tmp_dir/out" && tar -xzf "$tmp_dir/$archive_name" -C "$tmp_dir/out" ;;
-            esac
-            local found
-            found="$(find "$tmp_dir/out" -type f -iname "bash.exe" | head -n 1)"
-            if [ -n "$found" ]; then
-                cp -f "$found" "$BIN_DIR/bash.exe"
-                echo "  Extracted bash.exe -> $BIN_DIR/bash.exe"
-                rm -rf "$tmp_dir"
-                return 0
-            fi
+    if [[ "$url" == *.gz ]]; then
+        if ! gzip -dc "$tmp_gz" > "$tmp_exe" || [ ! -s "$tmp_exe" ]; then
+            rm -f "$tmp_gz" "$tmp_exe"
+            warn "Failed to decompress $url; skipping bundled bash.exe"
+            return 0
         fi
-        rm -rf "$tmp_dir"
+        rm -f "$tmp_gz"
+    else
+        mv -f "$tmp_gz" "$tmp_exe"
     fi
 
-    warn "Could not find bash.exe asset in baocode-dev/bash-exe; skipping"
+    mv -f "$tmp_exe" "$BIN_DIR/bash.exe"
+    echo "  Saved verified bash.exe (${ver}) -> $BIN_DIR/bash.exe"
 }
 
 fetch_open_computer_use() {
